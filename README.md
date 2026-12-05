@@ -48,7 +48,10 @@ Open http://localhost:3000. For hot-reload development run `npm run dev` and `np
 | `COOKIE_SECURE` | `true` behind HTTPS | `false` |
 | `SESSION_DAYS` | Session lifetime | `30` |
 | `DATA_ENCRYPTION_KEY` | 32-byte base64 key for attachments and stored integration tokens. **Required in production** | dev key |
-| `ATTACHMENT_STORAGE` | Storage driver (`local`) | `local` |
+| `ATTACHMENT_STORAGE` | Storage driver: `local` (encrypted files on disk) or `supabase` (private Supabase Storage bucket) | `local` |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_BUCKET` | Supabase Storage settings (server-side only) | bucket `attachments` |
+| `DATABASE_SSL`, `DATABASE_CA` | Database TLS: `DATABASE_SSL=require`, or a PEM CA certificate in `DATABASE_CA` to verify the server | off |
+| `PG_POOL_MAX` | Database connections per server instance (3 on Vercel) | `10` |
 | `ATTACHMENT_DIR` | Directory for encrypted objects | `./data/attachments` |
 | `MAX_UPLOAD_BYTES` | Upload limit | 25 MB |
 | `MIGRATE_ON_START` | Run migrations at boot | `true` |
@@ -61,25 +64,41 @@ Open http://localhost:3000. For hot-reload development run `npm run dev` and `np
 
 Generate a key: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
 
-## Deploying (Render + Vercel)
+## Deploying (Vercel + Supabase, free tiers)
 
-The app needs a running API server and a PostgreSQL database; Vercel alone only serves the web pages.
-The API runs on **Render** (`render.yaml`); the Vercel site forwards `/api/*` to it (`vercel.json`).
+Everything runs on **Vercel**: the web app as static files and the API as one serverless function at `/api`
+(`scripts/build-vercel.mjs`, Build Output API). **Supabase** provides PostgreSQL and a private Storage bucket for
+attachments. Files are encrypted on the server before upload, so Supabase only holds ciphertext.
 
-1. **Render:** Dashboard → **New → Blueprint** → choose this repository. It creates the `paddenhealth-api` web
-   service (Starter plan, 1 GB disk for encrypted attachments) and the `paddenhealth-db` Postgres database.
-   When asked, set `PUBLIC_ORIGIN` to the address people will open (your Vercel URL, e.g. `https://paddenhealth.vercel.app`).
-   Leave the Google variables empty for now. Migrations run automatically when the service starts.
-2. **Check the API:** open `https://<your-render-service>.onrender.com/api/health`; it should show `{"ok":true}`.
-   If Render gave the service a different address than `paddenhealth-api.onrender.com`, put that address in
-   `vercel.json` (the `/api/:path*` rewrite).
-3. **Vercel:** redeploy. Opening the Vercel URL now shows the sign-in page; create your household there.
-4. **Back up `DATA_ENCRYPTION_KEY`** (Render → service → Environment). Render generates it once; without it,
-   uploaded files and stored Google tokens cannot be decrypted.
+1. **Supabase:** create a project. In *Project Settings → Database → Connection string*, copy the **Session pooler**
+   string (host `…pooler.supabase.com`, port **5432**). Don't use the direct connection (Vercel can't reach it) or
+   the transaction pooler on port 6543 (the app holds locks across statements). Put your database password in it.
+   In *Project Settings → API*, copy the **Project URL** and the **service_role / secret** key.
+2. **Vercel → Project → Settings → Environment Variables** (Production, plus Preview if you want previews to work):
 
-The Render service also serves the web app itself, so `https://<your-render-service>.onrender.com` works on its own.
-Costs: the Starter web service and the basic Postgres plan are paid Render plans (the free plans sleep, can't keep a disk,
-and free databases expire).
+   | Name | Value |
+   |---|---|
+   | `DATABASE_URL` | the Session pooler connection string |
+   | `DATABASE_SSL` | `require` (or set `DATABASE_CA` to Supabase's CA certificate from *Database → SSL* to verify the server) |
+   | `DATA_ENCRYPTION_KEY` | output of `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`; **keep a copy** |
+   | `ATTACHMENT_STORAGE` | `supabase` |
+   | `SUPABASE_URL` | the Project URL |
+   | `SUPABASE_SERVICE_ROLE_KEY` | the service_role / secret key (server-side only; never put it in the web app) |
+   | `COOKIE_SECURE` | `true` |
+   | `PUBLIC_ORIGIN` | your site address, e.g. `https://paddenhealth.vercel.app` |
+
+   Don't set `NODE_ENV`; the function sets it. Optional: `SUPABASE_BUCKET` (default `attachments`, created private
+   on first upload), and the `GOOGLE_*` variables later.
+3. **Redeploy** (Deployments → ⋯ → Redeploy). The build runs the database migrations, then builds the app and API.
+4. Open `https://<your-site>/api/health`: `{"ok":true}` means the API reaches the database. Then open the site
+   and create your household.
+
+Limits on Vercel's free plan: uploads up to about 4.5 MB per file, and each request must finish within 60 seconds,
+so very large spreadsheet imports or long Google syncs may need splitting. Losing or changing `DATA_ENCRYPTION_KEY`
+makes stored attachments and Google tokens unreadable.
+
+Check the Vercel build locally: `node scripts/build-vercel.mjs`. Run the browser journeys against that build, with
+Supabase Storage faked: `E2E_TARGET=vercel npm run e2e`.
 
 ## Tests
 

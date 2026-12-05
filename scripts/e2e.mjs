@@ -10,8 +10,11 @@ const DB = process.env.E2E_DATABASE_URL ?? 'postgres://fht:fht@localhost:5432/fh
 try { await fetch(`${BASE}/api/health`); console.error(`port ${PORT} is already in use; stop the old server first`); process.exit(2); } catch {}
 execSync(`psql "${DB}" -qc "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"`, { stdio: 'inherit' });
 
-const server = spawn('npx', ['tsx', 'server/src/index.ts'], {
-  env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), ATTACHMENT_DIR: './data/e2e-attachments', LOG_LEVEL: 'warn' },
+// E2E_TARGET=vercel runs the same journeys against the Vercel build output (scripts/vercel-sim.mjs) with Supabase Storage faked.
+const vercel = process.env.E2E_TARGET === 'vercel';
+const server = spawn(vercel ? 'node' : 'npx', vercel ? ['scripts/vercel-sim.mjs'] : ['tsx', 'server/src/index.ts'], {
+  env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), ATTACHMENT_DIR: './data/e2e-attachments', LOG_LEVEL: 'warn',
+    ...(vercel ? { NODE_ENV: 'test', FAKE_SUPABASE: '1' } : {}) },
   stdio: ['ignore', 'inherit', 'inherit'], detached: true,
 });
 const stop = () => { try { process.kill(-server.pid, 'SIGTERM'); } catch {} };
