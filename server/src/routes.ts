@@ -11,6 +11,7 @@ import * as cal from './calendar';
 import * as visits from './visits';
 import { csvRow } from './util';
 import { registerSyncRoutes } from './routes_sync';
+import { registerHealthRoutes } from './routes_health';
 
 const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -260,5 +261,6 @@ export async function registerRoutes(app: FastifyInstance) {
   });
 
   await registerSyncRoutes(app);
+  await registerHealthRoutes(app);
   void can; void notFound;
 }

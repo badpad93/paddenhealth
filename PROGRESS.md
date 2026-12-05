@@ -42,3 +42,22 @@ Commands and results:
 
 Bugs found and fixed: compatible merge left the link marked clean so the local rename never pushed; e2e runner left orphaned servers.
 Live-account verification still required: OAuth consent/refresh, real sync tokens and 410 handling, instance ids of real recurring events, push-notification channels (not implemented; sync is on demand).
+
+## Milestone 3 — HealthKit and spreadsheet ingestion
+Shipped:
+- HealthKit coverage inventory (39 types) as code (`server/src/metrics.ts`), Swift mirror, and generated doc `docs/healthkit-coverage.md` (availability, permission, historical import, incremental reads, background frequency, display).
+- Device connections require acknowledging the admin-visibility notice and are bound to the signed-in owner's profile; batch payloads cannot redirect data to another person.
+- Idempotent batch ingest (`POST /api/devices/:id/batches`): samples, deletions and the per-person/device/type checkpoint anchor commit in one transaction; replays return the original result; re-read samples dedupe by HealthKit UUID.
+- Status per type: last checked, latest measurement, pending uploads, errors, backfill state, and "No data received"; simulated vs device badge.
+- Manual entry, measurement edits, CSV/XLSX/Apple Health `export.xml` import with downloadable templates, column/unit/date-format mapping, preview, row-level errors, duplicate review (keep genuine same-value readings), exact re-import detection (identity, source id or full content), HealthKit-overlap detection, batch undo that keeps later edits, CSV/XLSX export in template layout.
+- Trends by person, metric, unit, source and date range (per-day aggregates, chart with hover + table view).
+- Swift package `ios/FamilyHealthSync`: anchored-query readers for quantities/categories/workouts/blood pressure/ECG/state of mind, resumable backfill, observer queries + background delivery, launch catch-up, Sync now, on-device outbox with stable batch ids, admin-notice and status views, one XCTest. **Not compiled here (no Swift toolchain).**
+
+Commands and results:
+- `npm run migrate` → applied `003_health_data.sql`
+- `npm test` → 21/21 pass (adds `server/test/m3_health.test.ts`: disconnect mid-import + replay, owner binding, deletions, status, CSV/XLSX/Apple export)
+- `npm run build && npm run e2e` → 8/8 pass (adds CSV import with duplicate review + trend)
+- `npx tsx scripts/gen-coverage-doc.ts` → docs regenerated
+
+Bug found and fixed: CSRF guard blocked the iPhone's cookieless login; it now applies to cookie-bearing or browser (Origin) requests.
+Blocked here: building/running the Swift client; background delivery timing; HealthKit authorization UI. Apple export must be uploaded unzipped (`export.xml`).

@@ -59,7 +59,9 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   app.addHook('onRequest', async (req) => {
     if (!req.url.startsWith('/api/') || ['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return;
     if (req.headers.authorization?.startsWith('Bearer ')) return;
-    if (req.headers['x-fht-csrf'] !== '1') throw new HttpError(403, 'Missing CSRF header');
+    // Native clients (no session cookie, no Origin header) cannot be driven cross-site; browsers always send Origin on cross-site POSTs.
+    const browserish = !!req.cookies?.[SESSION_COOKIE] || !!req.headers.origin;
+    if (browserish && req.headers['x-fht-csrf'] !== '1') throw new HttpError(403, 'Missing CSRF header');
   });
   app.addHook('onSend', async (_req, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff');

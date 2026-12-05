@@ -112,6 +112,22 @@ try {
     await page.getByText(/Last success: (?!never)/).first().waitFor();
     await page.screenshot({ path: 'test-results/m2-integrations.png' });
   });
+
+  await step('import a CSV of readings for the child, review duplicates, see the trend', async () => {
+    await page.getByRole('link', { name: 'Casey Rivera' }).first().click();
+    await page.getByRole('heading', { name: 'Health data' }).waitFor();
+    const csv = ['metric,value,unit,start,end,source,source_id,note',
+      'weight,52.1,lb,2027-01-03 07:30,,Scale,,', 'weight,52.4,lb,2027-01-04 07:30,,Scale,,', 'weight,52.4,lb,2027-01-04 07:30,,Scale,,',
+      'weight,52.0,lb,2027-01-05 07:30,,Scale,,', 'weight,,lb,2027-01-06 07:30,,Scale,,'].join('\n');
+    await page.getByLabel('Import file').setInputFiles({ name: 'casey-weights.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    await page.getByText('need review').waitFor();
+    await page.getByText(/Row 6: missing value/).waitFor();
+    await page.getByRole('button', { name: /^Import 3 reading/ }).click();
+    await page.getByText(/Imported 3 reading/).waitFor();
+    await page.getByRole('button', { name: /Weight · lb · Scale \(3\)/ }).click();
+    await page.getByRole('img', { name: /Weight — Scale trend/ }).hover();
+    await page.screenshot({ path: 'test-results/m3-health.png', fullPage: true });
+  });
 } finally {
   await browser.close();
   stop();

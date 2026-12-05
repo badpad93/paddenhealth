@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { get } from '../api';
 import { ErrorNote, useApp } from '../App';
 import { fmtDate } from './Calendar';
+import { HealthSection } from './Health';
 
 export function ProfilePage({ id }: { id: string }) {
   const { profiles } = useApp();
@@ -42,6 +43,8 @@ export function ProfilePage({ id }: { id: string }) {
           </table>
         )}
       </section>
+      <h2>Health data</h2>
+      {p.access.measurements ? <HealthSection profileId={id} canEdit={p.access.measurements === 'edit'} /> : <p className="muted">You do not have access to {p.displayName}'s health data.</p>}
     </div>
   );
 }
