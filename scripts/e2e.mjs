@@ -128,6 +128,43 @@ try {
     await page.getByRole('img', { name: /Weight — Scale trend/ }).hover();
     await page.screenshot({ path: 'test-results/m3-health.png', fullPage: true });
   });
+
+  await step('create foods and a recipe, plan it for two people with different portions, build the grocery list', async () => {
+    await page.getByRole('link', { name: 'Food & meals' }).click();
+    for (const [name, unit, kcal] of [['Corn tortilla', 'tortilla', '57'], ['Bean filling', 'cup', '220']]) {
+      await page.getByRole('button', { name: 'New food' }).click();
+      const form = page.locator('form', { hasText: 'New food' });
+      await form.getByLabel('Name', { exact: true }).fill(name);
+      await form.getByLabel('Serving unit').fill(unit);
+      await form.getByLabel('kcal').fill(kcal);
+      await form.getByRole('button', { name: 'Save food' }).click();
+      await page.getByText(name, { exact: true }).waitFor();
+    }
+    await page.getByLabel('Recipe name').fill('Bean tacos');
+    await page.getByLabel('Yield').fill('4');
+    await page.locator('li', { hasText: 'Corn tortilla' }).getByRole('button', { name: '+ recipe' }).click();
+    await page.locator('li', { hasText: 'Bean filling' }).getByRole('button', { name: '+ recipe' }).click();
+    await page.getByLabel('Quantity 0').fill('8');
+    await page.getByLabel('Quantity 1').fill('2');
+    await page.getByRole('button', { name: 'Save recipe' }).click();
+    await page.getByLabel('Recipe', { exact: true }).selectOption({ label: 'Bean tacos' });
+    const who = page.locator('fieldset', { hasText: 'Who eats' });
+    await who.getByRole('checkbox', { name: /Alex Rivera/ }).check();
+    await who.getByRole('checkbox', { name: /Casey Rivera/ }).check();
+    await page.getByLabel('Alex Rivera servings').fill('2');
+    await page.getByRole('button', { name: 'Add to calendar' }).click();
+    const planned = page.getByRole('region', { name: 'Planned meal' });
+    await planned.waitFor();
+    // Change Casey's portion on this occurrence.
+    await planned.getByLabel('Portion Casey Rivera').fill('0.5');
+    await planned.getByLabel('Portion Casey Rivera').blur();
+    await page.waitForTimeout(400);
+    await page.getByRole('button', { name: 'Build list' }).click();
+    const list = page.getByRole('list', { name: 'Grocery list' });
+    await list.getByText('Corn tortilla: 5 tortilla').waitFor();   // (2 + 0.5) servings x 2 tortillas
+    await list.getByText('Bean filling: 1.25 cup').waitFor();
+    await page.screenshot({ path: 'test-results/m4-food.png', fullPage: true });
+  });
 } finally {
   await browser.close();
   stop();

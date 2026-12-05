@@ -61,3 +61,20 @@ Commands and results:
 
 Bug found and fixed: CSRF guard blocked the iPhone's cookieless login; it now applies to cookie-bearing or browser (Origin) requests.
 Blocked here: building/running the Swift client; background delivery timing; HealthKit authorization UI. Apple export must be uploaded unzipped (`export.xml`).
+
+## Milestone 4 — food lookup, meal assignment, goals, intake
+Shipped:
+- Foods with nutrition per defined serving (size, unit, optional grams); missing nutrients stored and summed as **unknown** (totals carry a `partial` flag), never zero.
+- Barcode lookup: household cache first (provider hits, household corrections, known-unknown barcodes), then provider. Open Food Facts adapter (**unverified live**) and a labeled fixture provider. Manual label entry for unknown barcodes; edits to scanned foods become household corrections.
+- Food search; CSV food import with row errors and template.
+- Recipes with yields (ingredients in servings or grams); reusable meals.
+- Meal assignment: a meal is one calendar event shared by its eaters; per-person, per-occurrence portion multipliers and ingredient overrides (remove/set/add); à la carte items without a recipe; allergy/avoid warnings.
+- Intake tracked separately from the plan; "log as eaten" is idempotent; manual intake entries.
+- Grocery list aggregated across every assigned portion and override in a date range (servings, display units, grams).
+- Goals: several active per person, one primary (DB-enforced); baseline, target, deadline, availability, equipment, preferences, constraints.
+
+Commands and results:
+- `npm run migrate` → applied `004_food_goals.sql`
+- `npm test` → 26/26 pass (adds `server/test/m4_food.test.ts`: tacos for two with a changed portion + separate snack → per-person intake 908 / 544 kcal, combined grocery list, recipe unchanged)
+- `npm run build && npm run e2e` → 9/9 pass (adds foods → recipe → plan for two → portion change → grocery list)
+Not done: camera barcode scanning in the browser (codes are typed; the iPhone app can scan), provider text search beyond the household catalog.
