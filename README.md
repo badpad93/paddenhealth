@@ -61,6 +61,26 @@ Open http://localhost:3000. For hot-reload development run `npm run dev` and `np
 
 Generate a key: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
 
+## Deploying (Render + Vercel)
+
+The app needs a running API server and a PostgreSQL database; Vercel alone only serves the web pages.
+The API runs on **Render** (`render.yaml`); the Vercel site forwards `/api/*` to it (`vercel.json`).
+
+1. **Render:** Dashboard → **New → Blueprint** → choose this repository. It creates the `paddenhealth-api` web
+   service (Starter plan, 1 GB disk for encrypted attachments) and the `paddenhealth-db` Postgres database.
+   When asked, set `PUBLIC_ORIGIN` to the address people will open (your Vercel URL, e.g. `https://paddenhealth.vercel.app`).
+   Leave the Google variables empty for now. Migrations run automatically when the service starts.
+2. **Check the API:** open `https://<your-render-service>.onrender.com/api/health`; it should show `{"ok":true}`.
+   If Render gave the service a different address than `paddenhealth-api.onrender.com`, put that address in
+   `vercel.json` (the `/api/:path*` rewrite).
+3. **Vercel:** redeploy. Opening the Vercel URL now shows the sign-in page; create your household there.
+4. **Back up `DATA_ENCRYPTION_KEY`** (Render → service → Environment). Render generates it once; without it,
+   uploaded files and stored Google tokens cannot be decrypted.
+
+The Render service also serves the web app itself, so `https://<your-render-service>.onrender.com` works on its own.
+Costs: the Starter web service and the basic Postgres plan are paid Render plans (the free plans sleep, can't keep a disk,
+and free databases expire).
+
 ## Tests
 
 ```bash

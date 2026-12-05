@@ -5,7 +5,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "web/dist",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://REPLACE-WITH-API-HOST/api/:path*" },
+    { "source": "/api/:path*", "destination": "https://paddenhealth-api.onrender.com/api/:path*" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }
