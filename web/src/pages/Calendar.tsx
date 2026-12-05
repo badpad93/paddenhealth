@@ -21,6 +21,7 @@ export function CalendarPage() {
   const [events, setEvents] = useState<Occurrence[]>([]);
   const [views, setViews] = useState<SavedView[]>([]);
   const [creating, setCreating] = useState(false);
+  const [conflicts, setConflicts] = useState<any[]>([]);
   const [err, setErr] = useState<unknown>(null);
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
 
@@ -28,7 +29,12 @@ export function CalendarPage() {
     const qs = new URLSearchParams({ from: weekStart.toISOString(), to: addDays(weekStart, 7).toISOString() });
     if (persons.length) qs.set('person', persons.join(','));
     if (types.length) qs.set('type', types.join(','));
-    try { setEvents(await get(`/api/events?${qs}`)); setErr(null); } catch (e) { setErr(e); }
+    try {
+      setEvents(await get(`/api/events?${qs}`));
+      // Conflicts are computed over everyone's full calendar, independent of the current filters.
+      setConflicts(await get(`/api/conflicts?from=${encodeURIComponent(weekStart.toISOString())}&to=${encodeURIComponent(addDays(weekStart, 7).toISOString())}`));
+      setErr(null);
+    } catch (e) { setErr(e); }
   };
   useEffect(() => { load(); }, [weekStart, persons.join(), types.join()]);
   useEffect(() => { get<SavedView[]>('/api/views').then(setViews); }, []);
@@ -88,6 +94,17 @@ export function CalendarPage() {
         </div>
       </section>
       <ErrorNote error={err} />
+      {conflicts.length > 0 && (
+        <section className="warn" aria-label="Scheduling conflicts">
+          <strong>{conflicts.length} scheduling conflict{conflicts.length > 1 ? 's' : ''} this week</strong> (including events hidden by your filters)
+          <ul className="small">
+            {conflicts.map((c, i) => (
+              <li key={i}>{nameOf(c.profileId)}: <a href={`#/event/${encodeURIComponent(c.a.id)}`}>{c.a.title}</a> ({fmtTime(c.a.start)}) overlaps {'busy' in c.b ? 'a private event' : <a href={`#/event/${encodeURIComponent(c.b.id)}`}>{c.b.title}</a>} ({fmtTime(c.b.start)})
+                {(c.a.flexibility === 'flexible' || c.b.flexibility === 'flexible') ? ' — flexible item can be replanned' : ''}</li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="week">
         {days.map((d) => {

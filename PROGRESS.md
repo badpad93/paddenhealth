@@ -23,3 +23,22 @@ Commands and results:
 - `npm run build && npm run e2e` → 6/6 browser steps pass (register → managed child → appointment → Person/Type filters → visit question survives reload → patient history)
 
 Bug found by e2e: `rrule` ESM/CJS interop failed under plain Node (passed under vitest). Fixed in `server/src/time.ts`.
+
+## Milestone 2 — Google Calendar two-way sync + recurrence
+Shipped:
+- `GoogleCalendarApi` adapter with a real REST/OAuth client (`GoogleHttpApi`, **unverified live**) and a labeled in-memory **fixture** (`FakeGoogleCalendar`) reproducing sync tokens, paging, recurring instances, etags/If-Match, client-supplied ids and injected failures.
+- Only selected calendars sync; read-only calendars are never written. Per-calendar default person and type; event-level type/participant changes in the tracker are never overwritten (sync touches scheduling fields only).
+- Durable mapping `calendar_links` (calendar, external event, recurring occurrence) with a three-way merge base. Compatible concurrent edits merge; incompatible ones become `sync_conflicts` shown in Integrations with keep-tracker / use-Google choices.
+- Retry safety: per-item transactions, sync token advanced only after all pages are durably processed, deterministic Google ids for inserts (409 → adopt), own-echo suppression (no feedback loops).
+- Per-event destination calendar and discreet external title (default "Busy"); notes, location, diagnoses, attachments and medication details never sent.
+- Google cancellation preserves the linked visit (status → cancelled).
+- Schedule-overlap conflicts computed over each person's full calendar regardless of current filters; shown as a banner in the calendar.
+- Durable change history (`change_sets`/`change_records`) for sync runs; Change history page.
+
+Commands and results:
+- `npm run migrate` → applied `002_calendar_sync.sql`
+- `npm test` → 16/16 pass (adds `server/test/m2_sync.test.ts`, 7 tests incl. "move one Friday shift in Google")
+- `npm run build && npm run e2e` → 7/7 pass (adds simulated-account connect + Sync now)
+
+Bugs found and fixed: compatible merge left the link marked clean so the local rename never pushed; e2e runner left orphaned servers.
+Live-account verification still required: OAuth consent/refresh, real sync tokens and 410 handling, instance ids of real recurring events, push-notification channels (not implemented; sync is on demand).

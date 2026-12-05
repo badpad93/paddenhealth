@@ -15,6 +15,10 @@ export function EventPage({ id }: { id: string }) {
   const [title, setTitle] = useState('');
   const isOccurrence = id.includes(':');
   const [occStart, setOccStart] = useState<string | null>(null);
+  const [dests, setDests] = useState<{ id: string; name: string }[]>([]);
+  const [dest, setDest] = useState('');
+  const [extTitle, setExtTitle] = useState('');
+  useEffect(() => { get('/api/calendar-destinations').then(setDests, () => {}); }, []);
 
   useEffect(() => {
     get(`/api/events/${encodeURIComponent(id)}`).then((e) => {
@@ -22,7 +26,7 @@ export function EventPage({ id }: { id: string }) {
       const dur = +new Date(e.end) - +new Date(e.start);
       setEv({ ...e, start: s, end: new Date(+new Date(s) + dur).toISOString() });
       setOccStart(isOccurrence ? s : null);
-      setStart(localInput(s)); setTitle(e.title);
+      setStart(localInput(s)); setTitle(e.title); setDest(e.syncDestination ?? ''); setExtTitle(e.externalTitle ?? '');
     }, setErr);
   }, [id]);
   if (err && !ev) return <ErrorNote error={err} />;
@@ -31,6 +35,7 @@ export function EventPage({ id }: { id: string }) {
   async function save(scope: 'occurrence' | 'series') {
     try {
       const body: any = { title, scope, expectedVersion: ev.version };
+      if (ev.source !== 'google' && (dest !== (ev.syncDestination ?? '') || extTitle !== (ev.externalTitle ?? ''))) { body.syncDestination = dest || null; body.externalTitle = extTitle || null; }
       if (localInput(ev.start) !== start) body.start = new Date(start).toISOString();
       if (scope === 'series' && body.start) {
         // Shift the series start by the same delta.
@@ -63,6 +68,10 @@ export function EventPage({ id }: { id: string }) {
           <div className="grid2">
             <label>Title<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
             <label>Starts (duration is kept)<input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+            {ev.source !== 'google' && dests.length > 0 && <label>Show in Google Calendar
+              <select value={dest} onChange={(e) => setDest(e.target.value)}><option value="">Don't send</option>{dests.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+            </label>}
+            {dest && <label>Title shown in Google (discreet)<input value={extTitle} onChange={(e) => setExtTitle(e.target.value)} placeholder="Busy" /></label>}
           </div>
           <div className="row">
             {ev.recurring ? <>

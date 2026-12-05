@@ -7,13 +7,15 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const PORT = 3999;
 const BASE = `http://127.0.0.1:${PORT}`;
 const DB = process.env.E2E_DATABASE_URL ?? 'postgres://fht:fht@localhost:5432/fht_e2e';
+try { await fetch(`${BASE}/api/health`); console.error(`port ${PORT} is already in use; stop the old server first`); process.exit(2); } catch {}
 execSync(`psql "${DB}" -qc "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"`, { stdio: 'inherit' });
 
 const server = spawn('npx', ['tsx', 'server/src/index.ts'], {
   env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), ATTACHMENT_DIR: './data/e2e-attachments', LOG_LEVEL: 'warn' },
-  stdio: ['ignore', 'inherit', 'inherit'],
+  stdio: ['ignore', 'inherit', 'inherit'], detached: true,
 });
-const stop = () => server.kill('SIGTERM');
+const stop = () => { try { process.kill(-server.pid, 'SIGTERM'); } catch {} };
+process.on('exit', stop);
 for (let i = 0; i < 60; i++) {
   try { if ((await fetch(`${BASE}/api/health`)).ok) break; } catch {}
   await new Promise((r) => setTimeout(r, 250));
@@ -98,6 +100,17 @@ try {
     await page.getByRole('link', { name: 'Casey Rivera' }).first().click();
     await page.getByRole('heading', { name: 'Clinical history' }).waitFor();
     await page.getByText('Dr. Imani Vance').waitFor();
+  });
+
+  await step('connect simulated Google account, select a calendar, sync now', async () => {
+    await page.getByRole('link', { name: 'Integrations' }).click();
+    await page.getByRole('button', { name: 'Add simulated account (fixture)' }).click();
+    await page.getByText('simulated fixture').waitFor();
+    await page.getByLabel('Sync Work (fixture)').click();
+    await page.waitForFunction(() => document.querySelector('input[aria-label="Sync Work (fixture)"]')?.checked);
+    await page.getByRole('row', { name: /Work \(fixture\)/ }).getByRole('button', { name: 'Sync now' }).click();
+    await page.getByText(/Last success: (?!never)/).first().waitFor();
+    await page.screenshot({ path: 'test-results/m2-integrations.png' });
   });
 } finally {
   await browser.close();

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { EVENT_TYPES, post, TYPE_LABEL } from '../api';
+import React, { useEffect, useState } from 'react';
+import { EVENT_TYPES, get, post, TYPE_LABEL } from '../api';
 import { ErrorNote, useApp } from '../App';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -14,8 +14,10 @@ export function EventForm({ onClose, onSaved, defaults }: { onClose: () => void;
     subject: defaults?.subject ?? '', attendees: [] as string[], location: defaults?.location ?? '',
     provider: defaults?.provider ?? '', specialty: defaults?.specialty ?? '',
     flexibility: '' as '' | 'fixed' | 'flexible', flexWindow: 'same_day', flexStart: '', flexEnd: '',
-    repeat: 'none', rrule: '',
+    repeat: 'none', rrule: '', syncDestination: '', externalTitle: '',
   });
+  const [dests, setDests] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { get('/api/calendar-destinations').then(setDests, () => {}); }, []);
   const [err, setErr] = useState<unknown>(null);
   const set = (k: keyof typeof f, v: any) => setF({ ...f, [k]: v });
   const needsSubject = f.type === 'appointment' || f.type === 'medication';
@@ -35,6 +37,7 @@ export function EventForm({ onClose, onSaved, defaults }: { onClose: () => void;
         ...(f.flexibility ? { flexibility: f.flexibility } : {}),
         ...(f.flexibility === 'flexible' ? { flexWindow: f.flexWindow, ...(f.flexWindow === 'custom' ? { flexStart: f.flexStart, flexEnd: f.flexEnd } : {}) } : {}),
         rrule,
+        ...(f.syncDestination ? { syncDestination: f.syncDestination, externalTitle: f.externalTitle || null } : {}),
         ...(f.type === 'appointment' ? { visit: { provider: f.provider || undefined, specialty: f.specialty || undefined, location: f.location || undefined, followUpOf: defaults?.followUpOf } } : {}),
       });
       onSaved(r);
@@ -99,6 +102,12 @@ export function EventForm({ onClose, onSaved, defaults }: { onClose: () => void;
               <option value="weekdays">Weekdays</option><option value="custom">Custom RRULE</option>
             </select>
           </label>
+          {dests.length > 0 && <label>Also show in Google Calendar
+            <select value={f.syncDestination} onChange={(e) => set('syncDestination', e.target.value)}>
+              <option value="">Don't send</option>{dests.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </label>}
+          {f.syncDestination && <label>Title shown in Google (discreet)<input value={f.externalTitle} onChange={(e) => set('externalTitle', e.target.value)} placeholder="Busy" /></label>}
           {f.repeat === 'custom' && <label>RRULE<input value={f.rrule} onChange={(e) => set('rrule', e.target.value)} placeholder="FREQ=WEEKLY;BYDAY=FR;COUNT=10" /></label>}
         </div>
         <ErrorNote error={err} />

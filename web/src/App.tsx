@@ -6,6 +6,8 @@ import { VisitPage } from './pages/Visit';
 import { PeoplePage } from './pages/People';
 import { ProfilePage } from './pages/ProfilePage';
 import { EventPage } from './pages/EventPage';
+import { IntegrationsPage } from './pages/Integrations';
+import { HistoryPage } from './pages/History';
 
 export interface Me { profileId: string; displayName: string; isAdmin: boolean; householdId: string }
 interface Ctx { me: Me; profiles: Profile[]; refreshProfiles: () => Promise<void>; nameOf: (id: string | null | undefined) => string }
@@ -54,6 +56,8 @@ export function App() {
           <div className="brand">Family Health</div>
           {tab('calendar', 'Calendar')}
           {tab('people', 'People & sharing')}
+          {tab('integrations', 'Integrations')}
+          {tab('history', 'Change history')}
           <div className="sidebar-section">People</div>
           {profiles.map((p) => (
             <a key={p.id} href={`#/profile/${p.id}`} className={page === 'profile' && arg === p.id ? 'active' : ''}>
@@ -68,6 +72,8 @@ export function App() {
         <main className="content">
           {page === 'calendar' && <CalendarPage />}
           {page === 'people' && <PeoplePage />}
+          {page === 'integrations' && <IntegrationsPage />}
+          {page === 'history' && <HistoryPage />}
           {page === 'visit' && arg && <VisitPage id={arg} />}
           {page === 'event' && arg && <EventPage id={decodeURIComponent(arg)} />}
           {page === 'profile' && arg && <ProfilePage id={arg} />}

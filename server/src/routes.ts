@@ -10,6 +10,7 @@ import * as hh from './household';
 import * as cal from './calendar';
 import * as visits from './visits';
 import { csvRow } from './util';
+import { registerSyncRoutes } from './routes_sync';
 
 const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -99,6 +100,7 @@ export async function registerRoutes(app: FastifyInstance) {
     notes: z.string().max(5000).nullable().optional(), subjectProfileId: uuid.nullable().optional(), participantIds: z.array(uuid).optional(),
     flexibility: z.enum(['fixed', 'flexible']).optional(), flexWindow: z.enum(['same_day', 'week', 'custom']).optional(),
     flexStart: isoDate.optional(), flexEnd: isoDate.optional(), rrule: z.string().max(500).nullable().optional(), locked: z.boolean().optional(),
+    syncDestination: uuid.nullable().optional(), externalTitle: z.string().max(100).nullable().optional(),
     visit: z.object({ provider: z.string().max(200).optional(), specialty: z.string().max(100).optional(), location: z.string().max(300).optional(), followUpOf: uuid.optional() }).optional(),
   });
   app.post('/api/events', async (req) => {
@@ -120,6 +122,7 @@ export async function registerRoutes(app: FastifyInstance) {
     flexibility: z.enum(['fixed', 'flexible']).optional(), flexWindow: z.enum(['same_day', 'week', 'custom']).optional(),
     flexStart: isoDate.optional(), flexEnd: isoDate.optional(), participantIds: z.array(uuid).optional(), rrule: z.string().max(500).nullable().optional(),
     locked: z.boolean().optional(), completed: z.boolean().optional(), status: z.enum(['confirmed', 'cancelled']).optional(),
+    syncDestination: uuid.nullable().optional(), externalTitle: z.string().max(100).nullable().optional(),
     scope: z.enum(['occurrence', 'series']).optional(), expectedVersion: z.number().int().optional(),
   });
   app.patch('/api/events/:id', async (req) => {
@@ -256,5 +259,6 @@ export async function registerRoutes(app: FastifyInstance) {
     return { exportedAt: new Date().toISOString(), visits: out };
   });
 
+  await registerSyncRoutes(app);
   void can; void notFound;
 }

@@ -68,6 +68,8 @@ export interface Occurrence {
   visitId: string | null;
   canEdit: boolean;
   version: number;
+  syncDestination: string | null;
+  externalTitle: string | null;
 }
 
 const occId = (masterId: string, start: Date) => `${masterId}:${start.toISOString()}`;
@@ -107,6 +109,7 @@ function toOcc(access: Access, e: EventRow, visitId: string | null, start?: Date
     participants: (e.participants ?? []).map((p) => ({ profileId: p.profile_id, role: p.role })),
     visitId: visitId && e.subject_profile_id && can(access, e.subject_profile_id, 'visits', 'view') ? visitId : null,
     canEdit: canEditEvent(access, e), version: e.version,
+    syncDestination: (e as any).sync_destination ?? null, externalTitle: (e as any).external_title ?? null,
   };
 }
 
@@ -217,6 +220,7 @@ export interface CreateEventInput {
   subjectProfileId?: string | null; participantIds?: string[];
   flexibility?: Flexibility; flexWindow?: FlexWindow; flexStart?: string; flexEnd?: string;
   rrule?: string | null; source?: 'manual' | 'planner' | 'google' | 'import'; locked?: boolean;
+  syncDestination?: string | null; externalTitle?: string | null;
   visit?: { provider?: string; specialty?: string; location?: string; followUpOf?: string };
 }
 
@@ -248,12 +252,14 @@ export async function createEvent(c: PoolClient, access: Access, input: CreateEv
   }
   if (input.type === 'appointment' && input.subjectProfileId && !can(access, input.subjectProfileId, 'visits', 'edit')) throw notFound();
 
+  if (input.syncDestination) await assertDestination(c, access, input.syncDestination);
   const ev = await one<EventRow>(c, `INSERT INTO events (household_id, type, title, location, start_at, end_at, time_zone, all_day,
-      subject_profile_id, flexibility, flex_window, flex_start, flex_end, rrule, source, locked, notes, created_by)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+      subject_profile_id, flexibility, flex_window, flex_start, flex_end, rrule, source, locked, notes, created_by, sync_destination, external_title)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
     [actor.householdId, input.type, input.title, input.location ?? null, start, end, tz, input.allDay ?? false,
       input.subjectProfileId ?? null, flexibility, flex.flex_window, flex.flex_start, flex.flex_end,
-      input.rrule ? input.rrule.replace(/^RRULE:/, '') : null, source, input.locked ?? false, input.notes ?? null, actor.profileId]);
+      input.rrule ? input.rrule.replace(/^RRULE:/, '') : null, source, input.locked ?? false, input.notes ?? null, actor.profileId,
+      input.syncDestination ?? null, input.externalTitle ?? null]);
   for (const [pid, role] of participants) {
     await c.query(`INSERT INTO event_participants(event_id, profile_id, role) VALUES ($1,$2,$3)`, [ev!.id, pid, role]);
   }
@@ -273,10 +279,37 @@ export async function createEvent(c: PoolClient, access: Access, input: CreateEv
   return { eventId: ev!.id, visitId };
 }
 
+/** Create (or find) the one-occurrence exception row for `originalStart` in a recurring series. */
+export async function materializeOccurrence(c: PoolClient, master: EventRow, originalStart: Date): Promise<string> {
+  const existing = await one(c, `SELECT id FROM events WHERE series_id=$1 AND original_start=$2`, [master.id, originalStart]);
+  if (existing) return existing.id;
+  const dur = +master.end_at - +master.start_at;
+  const created = await one(c, `INSERT INTO events (household_id, type, title, location, start_at, end_at, time_zone, all_day,
+      subject_profile_id, flexibility, flex_window, flex_start, flex_end, series_id, original_start, source, locked, notes, created_by, sync_destination, external_title)
+    SELECT household_id, type, title, location, $2, $3, time_zone, all_day, subject_profile_id, flexibility, flex_window,
+      flex_start, flex_end, id, $2, source, locked, notes, created_by, sync_destination, external_title FROM events WHERE id=$1 RETURNING id`,
+    [master.id, originalStart, new Date(+originalStart + dur)]);
+  const id = created!.id as string;
+  await c.query(`INSERT INTO event_participants(event_id, profile_id, role) SELECT $2, profile_id, role FROM event_participants WHERE event_id=$1`, [master.id, id]);
+  if (master.flexibility === 'flexible') {
+    const b = flexBounds(originalStart, master.time_zone, master.flex_window ?? 'same_day', { start: master.flex_start ?? undefined, end: master.flex_end ?? undefined });
+    await c.query(`UPDATE events SET flex_start=$2, flex_end=$3 WHERE id=$1`, [id, b.flex_start, b.flex_end]);
+  }
+  return id;
+}
+
 export interface UpdateEventInput {
   title?: string; start?: string; end?: string; location?: string | null; notes?: string | null;
   type?: EventType; flexibility?: Flexibility; flexWindow?: FlexWindow; flexStart?: string; flexEnd?: string;
   participantIds?: string[]; rrule?: string | null; locked?: boolean; completed?: boolean; status?: 'confirmed' | 'cancelled';
+  syncDestination?: string | null; externalTitle?: string | null;
+}
+
+/** A sync destination must be one of the actor's own selected, writable calendars. */
+async function assertDestination(c: Db, access: Access, sourceId: string) {
+  const s = await one(c, `SELECT 1 FROM calendar_sources s JOIN calendar_connections cc ON cc.id=s.connection_id
+    WHERE s.id=$1 AND cc.owner_profile_id=$2 AND s.selected AND s.access_role IN ('owner','writer')`, [sourceId, access.actor.profileId]);
+  if (!s) throw badRequest('That calendar is not an available destination');
 }
 
 const SNAPSHOT_FIELDS = ['title', 'start_at', 'end_at', 'location', 'notes', 'type', 'flexibility', 'flex_window', 'flex_start', 'flex_end', 'rrule', 'locked', 'status', 'manual_override', 'completed_at'] as const;
@@ -300,22 +333,7 @@ export async function updateEvent(c: PoolClient, access: Access, occurrenceId: s
   let targetId = ev.id;
   if (ev.rrule && originalStart && opts.scope !== 'series') {
     // Materialize the occurrence as an override row (one-occurrence exception), preserving the series.
-    const dur = +ev.end_at - +ev.start_at;
-    const existing = await one(c, `SELECT id FROM events WHERE series_id=$1 AND original_start=$2`, [ev.id, originalStart]);
-    if (existing) targetId = existing.id;
-    else {
-      const created = await one(c, `INSERT INTO events (household_id, type, title, location, start_at, end_at, time_zone, all_day,
-          subject_profile_id, flexibility, flex_window, flex_start, flex_end, series_id, original_start, source, locked, notes, created_by)
-        SELECT household_id, type, title, location, $2, $3, time_zone, all_day, subject_profile_id, flexibility, flex_window,
-          flex_start, flex_end, id, $2, source, locked, notes, created_by FROM events WHERE id=$1 RETURNING id`,
-        [ev.id, originalStart, new Date(+originalStart + dur)]);
-      targetId = created!.id;
-      await c.query(`INSERT INTO event_participants(event_id, profile_id, role) SELECT $2, profile_id, role FROM event_participants WHERE event_id=$1`, [ev.id, targetId]);
-      if (ev.flexibility === 'flexible') {
-        const b = flexBounds(originalStart, ev.time_zone, ev.flex_window ?? 'same_day', { start: ev.flex_start ?? undefined, end: ev.flex_end ?? undefined });
-        await c.query(`UPDATE events SET flex_start=$2, flex_end=$3 WHERE id=$1`, [targetId, b.flex_start, b.flex_end]);
-      }
-    }
+    targetId = await materializeOccurrence(c, ev, originalStart);
   } else if (ev.series_id && opts.scope === 'series') {
     targetId = ev.series_id;
   }
@@ -329,6 +347,8 @@ export async function updateEvent(c: PoolClient, access: Access, occurrenceId: s
   if (patch.type !== undefined) set('type', patch.type);
   if (patch.locked !== undefined) set('locked', patch.locked);
   if (patch.status !== undefined) set('status', patch.status);
+  if (patch.syncDestination !== undefined) { if (patch.syncDestination) await assertDestination(c, access, patch.syncDestination); set('sync_destination', patch.syncDestination); }
+  if (patch.externalTitle !== undefined) set('external_title', patch.externalTitle);
   if (patch.completed !== undefined) set('completed_at', patch.completed ? new Date() : null);
   if (patch.rrule !== undefined) {
     if (target.series_id) throw badRequest('cannot set recurrence on a single occurrence');
