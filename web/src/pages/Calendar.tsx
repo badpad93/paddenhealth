@@ -1,3 +1,4 @@
+import { PlannerDecisions } from './Planner';
 import React, { useEffect, useMemo, useState } from 'react';
 import { del, EVENT_TYPES, get, Occurrence, post, TYPE_LABEL } from '../api';
 import { ErrorNote, navigate, useApp } from '../App';
@@ -94,6 +95,7 @@ export function CalendarPage() {
         </div>
       </section>
       <ErrorNote error={err} />
+      <PlannerDecisions key={events.map((e) => e.id + e.start).join()} onChange={load} />
       {conflicts.length > 0 && (
         <section className="warn" aria-label="Scheduling conflicts">
           <strong>{conflicts.length} scheduling conflict{conflicts.length > 1 ? 's' : ''} this week</strong> (including events hidden by your filters)

@@ -165,6 +165,25 @@ try {
     await list.getByText('Bean filling: 1.25 cup').waitFor();
     await page.screenshot({ path: 'test-results/m4-food.png', fullPage: true });
   });
+
+  await step('add a primary goal, generate a week of workouts, see the change with its reason, undo it', async () => {
+    const me = await page.evaluate(() => fetch('/api/me').then((r) => r.json()));
+    await page.goto(`${BASE}/#/profile/${me.profileId}`);
+    const goal = page.getByRole('form', { name: 'New goal' });
+    await goal.getByLabel('Goal', { exact: true }).fill('Walk 10k steps');
+    await goal.getByRole('checkbox', { name: 'Primary goal' }).click();
+    await goal.getByRole('button', { name: 'Add goal' }).click();
+    await page.getByText('primary', { exact: true }).waitFor();
+    const nextMonday = await page.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); return d.toLocaleDateString('en-CA'); });
+    const plan = page.getByRole('region', { name: 'Planner' });
+    await plan.getByLabel('Week of').fill(nextMonday);
+    await plan.getByRole('button', { name: 'Generate week' }).click();
+    await plan.getByRole('status').getByText(/Planned 3 session/).waitFor();
+    await plan.getByText(/Weekly plan for “Walk 10k steps”/).waitFor();
+    await plan.getByRole('button', { name: 'Undo' }).click();
+    await plan.getByRole('status').getByText(/Undone/).waitFor();
+    await page.screenshot({ path: 'test-results/m5-planner.png', fullPage: true });
+  });
 } finally {
   await browser.close();
   stop();

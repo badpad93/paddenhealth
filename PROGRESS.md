@@ -78,3 +78,18 @@ Commands and results:
 - `npm test` → 26/26 pass (adds `server/test/m4_food.test.ts`: tacos for two with a changed portion + separate snack → per-person intake 908 / 544 kcal, combined grocery list, recipe unchanged)
 - `npm run build && npm run e2e` → 9/9 pass (adds foods → recipe → plan for two → portion change → grocery list)
 Not done: camera barcode scanning in the browser (codes are typed; the iPhone app can scan), provider text search beyond the household catalog.
+
+## Milestone 5 — adaptive replanning and undo
+Shipped:
+- Weekly plan generation from the person's **primary** goal (`POST /api/planner/generate`): sessions spread over available days inside the goal's availability windows, a recovery session, optional meals (skips recipes that hit allergies/avoids, never plans over a day that already has a meal such as a locked one) and a Sunday meal-prep block. Planner items are Flexible with a same-day (default) or week window in the person's local calendar. Generating an already-planned week is refused.
+- Replanning (`server/src/planner.ts`) runs after every Google sync that changed something, after manual event create/edit, and on "Replan now". It checks the **full** calendar of every participant (all types, ignoring view filters), moves only future, flexible, unlocked, not-completed, not-manually-overridden planner items, keeps them inside their window and availability, preserves duration, and never touches fixed events, history, locked meals, clinician instructions or medication schedules. A sync with no relevant change makes no plan change.
+- Each revision is a `planner` change set with trigger, reason, and per-item old/new times plus why (e.g. "Shift now overlaps").
+- No valid slot → a visible planner conflict with choices (skip, keep the overlap, shorter session, or move outside the window when one exists); the item is not silently pushed out of its window. Calendar shows these above the overlap banner.
+- One-tap undo (`POST /api/planner/changes/:id/undo`): restored items become manual overrides so later syncs/replans leave them alone; if an item was edited after the planner change, the edit is kept and reported as an undo conflict.
+- UI: Plan section on each profile (generate, replan, change log with reasons, undo); planner decisions on the calendar; History page undo uses the same endpoint.
+
+Commands and results:
+- `npm run migrate` → applied `005_planner.sql`
+- `npm test` → 29/29 pass (adds `server/test/m5_planner.test.ts`: Friday shift moved in the Google fixture → workout moves 17:00→20:00 same day; filling the last slot → conflict with choices, visible in a workouts-only view; undo → back to 17:00; next sync with a real change leaves it there and still reports the overlap; undo-vs-newer-edit; skip choice; allergy-aware meal plan around a locked meal)
+- `npm run build && npm run e2e` → 10/10 pass (adds goal → generate week → change log → undo)
+Limits: placement is a greedy nearest-slot search in 15-minute steps (no optimisation across sessions); replanning of recurring planner series is not supported (the planner creates single events).

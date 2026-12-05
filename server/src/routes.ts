@@ -1,3 +1,4 @@
+import { afterScheduleChange, type ReplanResult } from './planner';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { getPool, many, one, tx } from './db';
@@ -13,6 +14,7 @@ import { csvRow } from './util';
 import { registerSyncRoutes } from './routes_sync';
 import { registerHealthRoutes } from './routes_health';
 import { registerFoodRoutes } from './routes_food';
+import { registerPlannerRoutes } from './routes_planner';
 
 const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -108,7 +110,8 @@ export async function registerRoutes(app: FastifyInstance) {
   app.post('/api/events', async (req) => {
     const a = await requireAccess(req);
     const body = NewEvent.parse(req.body);
-    return tx((c) => cal.createEvent(c, a, body));
+    const r = await tx((c) => cal.createEvent(c, a, body));
+    return withReplan(r, await afterScheduleChange(a.actor.householdId, [r.eventId], 'event-created', `New event “${body.title}”`, a.actor.profileId));
   });
 
   app.get('/api/events/:id', async (req) => {
@@ -132,7 +135,9 @@ export async function registerRoutes(app: FastifyInstance) {
     const { scope, expectedVersion, ...patch } = PatchEvent.parse(req.body);
     const id = (req.params as any).id as string;
     uuid.parse(cal.parseOccurrenceId(id).eventId);
-    return tx((c) => cal.updateEvent(c, a, id, patch, { scope, expectedVersion }));
+    const r: any = await tx((c) => cal.updateEvent(c, a, id, patch, { scope, expectedVersion }));
+    const touched = [cal.parseOccurrenceId(id).eventId, ...(r?.eventId ? [r.eventId] : []), ...(r?.id && typeof r.id === 'string' ? [cal.parseOccurrenceId(r.id).eventId] : [])];
+    return withReplan(r, await afterScheduleChange(a.actor.householdId, touched, 'event-edited', 'A calendar event changed', a.actor.profileId));
   });
 
   app.get('/api/availability', async (req) => {
@@ -264,5 +269,12 @@ export async function registerRoutes(app: FastifyInstance) {
   await registerSyncRoutes(app);
   await registerHealthRoutes(app);
   await registerFoodRoutes(app);
+  await registerPlannerRoutes(app);
   void can; void notFound;
+}
+
+/** Attach planner moves/conflicts to a response only when the planner actually did something. */
+function withReplan<T>(r: T, rp: ReplanResult | null): T {
+  if (rp && (rp.moved.length || rp.conflicts.length) && r && typeof r === 'object') return { ...(r as any), replan: rp };
+  return r;
 }

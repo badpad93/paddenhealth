@@ -1,5 +1,6 @@
 // Two-way Google Calendar sync: scheduling fields only. Clinical notes, attachments, medication details,
 // diagnoses and locations never leave the tracker.
+import { afterScheduleChange, type ReplanResult } from './planner';
 import { DateTime } from 'luxon';
 import type { PoolClient } from 'pg';
 import { getPool, many, one, tx } from './db';
@@ -64,6 +65,7 @@ const pick = (f: SyncFields, keys: (keyof SyncFields)[]) => Object.fromEntries(k
 export interface SyncReport {
   sourceId: string; pulled: number; created: number; updated: number; unchanged: number; skipped: number;
   pushed: number; inserted: number; conflicts: number; errors: string[]; changeSetId: string | null; fullResync: boolean;
+  replan?: ReplanResult | null;
 }
 
 async function applyFieldsToEvent(c: PoolClient, eventId: string, f: Partial<SyncFields>, changeSetId: string, direction: 'pulled' | 'pushed') {
@@ -220,6 +222,12 @@ export async function syncSource(sourceId: string): Promise<SyncReport> {
   } finally {
     await lockClient.query(`SELECT pg_advisory_unlock(hashtext($1))`, [`sync:${sourceId}`]).catch(() => {});
     lockClient.release();
+  }
+  // Meaningful schedule changes trigger replanning for everyone involved; a sync with no changes leaves plans alone.
+  if (report.changeSetId) {
+    const ids = (await many(pool, `SELECT DISTINCT entity_id FROM change_records WHERE change_set_id=$1 AND entity='events'`, [report.changeSetId])).map((r) => r.entity_id);
+    try { report.replan = await afterScheduleChange(src.household_id, ids, `google:${src.name}`, 'Calendar changed in Google'); }
+    catch (e) { report.errors.push(`replan: ${(e as Error).message}`); }
   }
   return report;
 }
