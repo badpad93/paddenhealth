@@ -93,3 +93,52 @@ Commands and results:
 - `npm test` → 29/29 pass (adds `server/test/m5_planner.test.ts`: Friday shift moved in the Google fixture → workout moves 17:00→20:00 same day; filling the last slot → conflict with choices, visible in a workouts-only view; undo → back to 17:00; next sync with a real change leaves it there and still reports the overlap; undo-vs-newer-edit; skip choice; allergy-aware meal plan around a locked meal)
 - `npm run build && npm run e2e` → 10/10 pass (adds goal → generate week → change log → undo)
 Limits: placement is a greedy nearest-slot search in 15-minute steps (no optimisation across sessions); replanning of recurring planner series is not supported (the planner creates single events).
+
+## Milestone 6 — full visit flow and medications
+Shipped:
+- Medications per person (`server/src/medications.ts`, migration `006_medications.sql`): name, strength, form, clinician instructions verbatim, prescriber, pharmacy, refills, supply, status.
+- Effective-dated schedule revisions: a change takes effect from a date and closes the previous revision the day before; past revisions and their reminders are never rewritten. A revision on or before the current one is refused (409).
+- Reminders: one fixed, locked, recurring `medication` event per time of day, bounded by the revision dates (UNTIL in the person's zone). Viewers without medications access see "Medication reminder" only; the planner never moves them.
+- Refills (next due date, remaining refills) appear in notifications for people the viewer may see; stop closes the schedule and ends reminders after the stop date.
+- History of every start, change, refill, stop and applied prescription, linked back to the source visit.
+- Prescriptions recorded at a visit stay `proposed` until a person confirms them through `POST /api/visit-items/:id/apply` (start / change / stop), which needs both visits-edit and medications-edit on the patient; a retry returns the first result; dismissed proposals can't be applied; setting `applied` any other way is refused.
+- Visit attachments can be linked to a specific item (`?itemId=`), e.g. a result PDF uploaded days after the visit; the item must belong to the same visit.
+- Search and a medications JSON export are permission-filtered like the other exports.
+- UI: Medications section on each profile (list, schedule table, history, change schedule, refill, stop, add); on the visit page "Review & apply to medication list" / Dismiss for prescriptions, "Attach to" an item when uploading, file links under the item.
+- Not implemented on purpose: caregiver dose logging (still a proposal awaiting household confirmation; the UI says so).
+
+Commands and results:
+- `npm run migrate` → applied `006_medications.sql`
+- `npm test` → 33/33 pass (adds `server/test/m6_visits_meds.test.ts`: visit synced to Google fixture, rescheduled there → visit time updated, title kept, no duplicate; diagnosis/instruction/proposed prescription/order/task; result + PDF attached later; follow-up for the same patient only; original visit found from Casey's history with follow-up link and file; Alex (attending) has no clinical history entry; Google cancel keeps the visit records; Blake/other household get 404s; prescription apply + retry; reminders at 08:00/20:00 Chicago; generic title for calendar-only viewer; effective-dated revision, refill, stop; change/stop via visit)
+- `npm run build && npm run e2e` → 11/11 pass (adds prescription confirm → result attached to its item → follow-up → back to original → medication on profile)
+
+## Handoff checklist
+
+Legend: **I** implemented · **F** exercised by automated tests against fixtures/simulations · **L** verified against the live service/device. Nothing in this repository is **L** yet.
+
+| Area | I | F | L | Notes |
+|---|---|---|---|---|
+| Accounts, sessions, invitations, adult vs managed profiles | ✓ | ✓ | n/a | |
+| Grants by person/category/view-edit; server-side checks on queries, exports, attachments, search, notifications, planner | ✓ | ✓ | n/a | 404 for denied records, incl. direct URLs |
+| Master calendar, Person/Type filters, saved views, availability-only for private overlaps | ✓ | ✓ | n/a | |
+| Visits: items with clinician/family origin, tasks, attachments (encrypted at rest), follow-ups, patient history | ✓ | ✓ | n/a | |
+| Medications: schedules, revisions, reminders, refills, history, confirm-to-apply | ✓ | ✓ | n/a | |
+| Google Calendar two-way sync, recurrence, discreet titles, conflicts | ✓ | ✓ fixture | ✗ | `GoogleHttpApi` never called against Google |
+| Google OAuth connect/refresh | ✓ | ✗ | ✗ | needs client credentials |
+| HealthKit iPhone client | ✓ written | server side only | ✗ | Swift not compiled here |
+| Apple Health export / CSV / XLSX import & export | ✓ | ✓ | n/a | |
+| Barcode lookup (Open Food Facts) | ✓ | ✓ fixture provider | ✗ | |
+| Foods, recipes, meal portions, intake, grocery list, goals | ✓ | ✓ | n/a | |
+| Planner generation, replanning, conflicts, undo | ✓ | ✓ | n/a | triggered by fixture sync in tests |
+| Caregiver dose logging | ✗ | ✗ | ✗ | pending household decision |
+
+### Live verification still required
+1. Google: create an OAuth client (Calendar API enabled), set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` (= `PUBLIC_ORIGIN` + `/api/integrations/google/callback`); connect, select a writable calendar, then repeat the milestone 2/5/6 journeys: move one Friday instance of a recurring shift, edit concurrently on both sides, cancel an event, confirm discreet titles and no duplicates after repeated syncs, token refresh after expiry, 410 full resync.
+2. Open Food Facts: look up a few real barcodes (found, unknown, partial nutrients); confirm rate limiting and the cache.
+3. iPhone: build `ios/FamilyHealthSync` in an app target on a real device; authorize types, run backfill, kill the app mid-upload and relaunch (outbox replay), turn off network, delete a sample in Health, confirm background delivery cadence and the "No data received" state.
+4. Deployment: HTTPS termination with `COOKIE_SECURE=true`, a real `DATA_ENCRYPTION_KEY`, database encryption at rest and backups, and log review to confirm redaction.
+
+### Known limits
+- Sync is on demand ("Sync now" / API); no Google push channels or scheduled background job yet.
+- Planner uses greedy nearest-slot placement; planner items are single events, not series.
+- Browser barcode scanning is typed input; notifications are an in-app list (no email/push).

@@ -5,6 +5,7 @@ import { fmtDate } from './Calendar';
 import { HealthSection } from './Health';
 import { GoalsSection } from './Goals';
 import { PlannerPanel } from './Planner';
+import { MedicationsSection } from './Medications';
 
 export function ProfilePage({ id }: { id: string }) {
   const { profiles } = useApp();
@@ -45,6 +46,7 @@ export function ProfilePage({ id }: { id: string }) {
           </table>
         )}
       </section>
+      {p.access.medications && <MedicationsSection profileId={id} canEdit={p.access.medications === 'edit'} />}
       {p.access.fitness && <GoalsSection profileId={id} canEdit={p.access.fitness === 'edit'} />}
       {p.access.fitness && <PlannerPanel profileId={id} canEdit={p.access.fitness === 'edit'} />}
       <h2>Health data</h2>

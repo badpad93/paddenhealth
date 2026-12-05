@@ -3,6 +3,7 @@ import { api, get, patch, post } from '../api';
 import { ErrorNote, navigate, useApp } from '../App';
 import { EventForm } from './EventForm';
 import { fmtDate, fmtTime } from './Calendar';
+import { ApplyPrescription } from './Medications';
 
 const KIND_LABEL: Record<string, string> = {
   question: 'Questions', note: 'Notes', diagnosis: 'Documented diagnoses', instruction: 'Instructions', referral: 'Referrals',
@@ -18,6 +19,8 @@ export function VisitPage({ id }: { id: string }) {
   const [task, setTask] = useState({ title: '', ownerProfileId: '', dueDate: '' });
   const [followUp, setFollowUp] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [applying, setApplying] = useState<string | null>(null);
+  const [attachTo, setAttachTo] = useState('');
 
   useEffect(() => { get(`/api/visits/${id}`).then(setV, setErr); }, [id, refresh]);
   if (err && !v) return <ErrorNote error={err} />;
@@ -34,7 +37,7 @@ export function VisitPage({ id }: { id: string }) {
     const file = e.target.files?.[0];
     if (!file) return;
     const fd = new FormData(); fd.append('file', file);
-    await run(() => api('POST', `/api/visits/${id}/attachments`, fd))();
+    await run(() => api('POST', `/api/visits/${id}/attachments${attachTo ? `?itemId=${attachTo}` : ''}`, fd))();
     e.target.value = '';
   }
 
@@ -70,6 +73,11 @@ export function VisitPage({ id }: { id: string }) {
                     <span className={`origin origin-${i.origin}`}>{i.origin === 'clinician' ? 'Clinician' : 'Family'}</span>
                     <span className="item-body">{i.body}</span>
                     {i.status && <span className="muted small"> · {i.status}</span>}
+                    {k === 'prescription' && v.canEdit && i.status === 'proposed' && <>
+                      <button className="link small" onClick={() => setApplying(applying === i.id ? null : i.id)}>Review &amp; apply to medication list</button>
+                      <button className="link small" onClick={run(() => patch(`/api/visit-items/${i.id}`, { status: 'dismissed' }))}>Dismiss</button></>}
+                    {applying === i.id && <ApplyPrescription item={i} profileId={v.subjectProfileId} onDone={() => { setApplying(null); reload(); }} />}
+                    {v.attachments.filter((a: any) => a.visit_item_id === i.id).map((a: any) => <div key={a.id} className="small">📎 <a href={`/api/attachments/${a.id}`}>{a.filename}</a></div>)}
                     {k === 'question' && v.canEdit && i.status === 'open' && <button className="link small" onClick={run(() => patch(`/api/visit-items/${i.id}`, { status: 'answered' }))}>Mark answered</button>}
                   </li>
                 ))}
@@ -123,6 +131,8 @@ export function VisitPage({ id }: { id: string }) {
               ))}
               {!v.attachments.length && <li className="muted">No documents</li>}
             </ul>
+            {v.canEdit && <label>Attach to<select aria-label="Attach to" value={attachTo} onChange={(e) => setAttachTo(e.target.value)}>
+              <option value="">The visit</option>{v.items.filter((i: any) => ['result', 'order', 'referral', 'instruction', 'prescription'].includes(i.kind)).map((i: any) => <option key={i.id} value={i.id}>{i.kind}: {i.body.slice(0, 40)}</option>)}</select></label>}
             {v.canEdit && <label className="upload">Upload original document <input type="file" onChange={upload} accept=".pdf,.png,.jpg,.jpeg,.heic,.webp,.txt,.csv,.docx,.xlsx" /></label>}
           </section>
           <section className="card">

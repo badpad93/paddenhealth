@@ -184,6 +184,44 @@ try {
     await plan.getByRole('status').getByText(/Undone/).waitFor();
     await page.screenshot({ path: 'test-results/m5-planner.png', fullPage: true });
   });
+
+  await step('visit flow: confirm a prescription, attach a result to it later, book a follow-up, find the original from history', async () => {
+    const profiles = await page.evaluate(() => fetch('/api/profiles').then((r) => r.json()));
+    const casey = profiles.find((p) => p.displayName === 'Casey Rivera');
+    await page.goto(`${BASE}/#/profile/${casey.id}`);
+    await page.getByRole('heading', { name: 'Clinical history' }).waitFor();
+    await page.locator('table').first().getByRole('link').first().click();
+    await page.getByRole('heading', { name: /Pediatric checkup/ }).waitFor();
+    const form = page.getByRole('form', { name: 'Add to visit' });
+    await form.getByLabel('Kind').selectOption({ label: 'Prescription' });
+    await form.getByLabel('Text').fill('Cetirizine 5 mg nightly');
+    await form.getByRole('button', { name: 'Add' }).click();
+    await page.getByText('Cetirizine 5 mg nightly').first().waitFor();
+    await page.getByRole('button', { name: 'Review & apply to medication list' }).click();
+    const confirmForm = page.getByRole('form', { name: 'Confirm prescription' });
+    await confirmForm.getByLabel('Name').fill('Cetirizine');
+    await confirmForm.getByLabel('Dose').fill('1 tablet');
+    await confirmForm.getByLabel(/Times/).fill('20:00');
+    await confirmForm.getByRole('button', { name: 'Confirm and apply' }).click();
+    await page.getByText('· applied').waitFor();
+    // The result arrives later and is attached to its result item.
+    await form.getByLabel('Kind').selectOption({ label: 'Result' });
+    await form.getByLabel('Text').fill('Skin swab: negative');
+    await form.getByRole('button', { name: 'Add' }).click();
+    await page.getByText('Skin swab: negative').waitFor();
+    await page.getByLabel('Attach to').selectOption({ label: 'result: Skin swab: negative' });
+    await page.locator('input[type=file]').setInputFiles({ name: 'swab-result.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fictional swab result') });
+    await page.locator('li', { hasText: 'Skin swab: negative' }).getByRole('link', { name: 'swab-result.pdf' }).waitFor();
+    await page.getByRole('button', { name: 'Schedule follow-up' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await page.getByText('Follow-up of').waitFor();
+    await page.getByRole('link', { name: /visit on/ }).click();
+    await page.getByText('Cetirizine 5 mg nightly').first().waitFor();
+    await page.goto(`${BASE}/#/profile/${casey.id}`);
+    await page.getByRole('region', { name: 'Medications' }).getByText('Cetirizine').waitFor();
+    await page.getByText('(follow-up)').waitFor();
+    await page.screenshot({ path: 'test-results/m6-visit-flow.png', fullPage: true });
+  });
 } finally {
   await browser.close();
   stop();

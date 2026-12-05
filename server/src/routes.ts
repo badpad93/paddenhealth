@@ -1,3 +1,5 @@
+import { registerMedicationRoutes } from './routes_medications';
+import * as meds from './medications';
 import { afterScheduleChange, type ReplanResult } from './planner';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -190,7 +192,8 @@ export async function registerRoutes(app: FastifyInstance) {
     const file = await req.file();
     if (!file) throw new HttpError(400, 'file required');
     const bytes = await file.toBuffer();
-    return visits.addAttachment(db, a, visitId, { filename: file.filename, contentType: file.mimetype, bytes });
+    const itemId = z.object({ itemId: uuid.optional() }).parse(req.query).itemId ?? null;
+    return visits.addAttachment(db, a, visitId, { filename: file.filename, contentType: file.mimetype, bytes, itemId });
   });
   app.get('/api/attachments/:id', async (req, reply) => {
     const a = await requireAccess(req);
@@ -225,7 +228,9 @@ export async function registerRoutes(app: FastifyInstance) {
     const vs = await many(db, `SELECT id, provider, specialty, subject_profile_id, scheduled_start FROM visits
         WHERE household_id=$1 AND subject_profile_id = ANY($2) AND (provider ILIKE $3 OR specialty ILIKE $3) LIMIT 50`, [a.actor.householdId, visitProfiles, like]);
     // Titles of medication events the actor cannot see are redacted by occurrenceView; drop those that only matched on hidden text.
-    return { events: evs.filter((e) => e.title.toLowerCase().includes(q.toLowerCase())), visitItems: items, visits: vs };
+    const medications = await many(db, `SELECT id, name, strength, status, profile_id FROM medications WHERE household_id=$1 AND profile_id = ANY($2) AND name ILIKE $3 LIMIT 50`,
+      [a.actor.householdId, permittedProfiles(a, 'medications'), like]);
+    return { events: evs.filter((e) => e.title.toLowerCase().includes(q.toLowerCase())), visitItems: items, visits: vs, medications };
   });
 
   // ---------- Notifications (permission-filtered) ----------
@@ -237,7 +242,8 @@ export async function registerRoutes(app: FastifyInstance) {
     const tasks = await many(db, `SELECT t.id, t.title, t.due_date, t.visit_id FROM visit_tasks t JOIN visits v ON v.id=t.visit_id
         WHERE v.household_id=$1 AND t.completed_at IS NULL AND (t.owner_profile_id=$2) AND v.subject_profile_id = ANY($3)
         ORDER BY t.due_date NULLS LAST`, [a.actor.householdId, a.actor.profileId, visitProfiles]);
-    return { upcoming, tasks };
+    const refills = await meds.refillsDue(db, a);
+    return { upcoming, tasks, refills };
   });
 
   // ---------- Exports (permission-filtered) ----------
@@ -270,6 +276,7 @@ export async function registerRoutes(app: FastifyInstance) {
   await registerHealthRoutes(app);
   await registerFoodRoutes(app);
   await registerPlannerRoutes(app);
+  await registerMedicationRoutes(app);
   void can; void notFound;
 }
 

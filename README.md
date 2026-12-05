@@ -53,6 +53,11 @@ Open http://localhost:3000. For hot-reload development run `npm run dev` and `np
 | `MAX_UPLOAD_BYTES` | Upload limit | 25 MB |
 | `MIGRATE_ON_START` | Run migrations at boot | `true` |
 | `LOG_LEVEL` | Log level (logs redact credentials, cookies, bodies, query strings and ids) | `info` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client for Calendar sync (server-side only) | unset = live Google disabled |
+| `GOOGLE_REDIRECT_URI` | `PUBLIC_ORIGIN` + `/api/integrations/google/callback` | unset |
+| `BARCODE_PROVIDER` | `openfoodfacts` or `fixture` | `openfoodfacts` |
+| `OPENFOODFACTS_BASE_URL` | Open Food Facts API base | `https://world.openfoodfacts.org` |
+| `NODE_ENV` | `production` disables the simulated Google account and requires `DATA_ENCRYPTION_KEY` | unset |
 
 Generate a key: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
 
@@ -77,4 +82,25 @@ npm run build && npm run e2e
 4. Back in **Calendar**, tick Person = Casey and Type = Appointment: the visit is shown.
 5. Open it, add a question, reload: the question is still there. Casey's page lists it under *Clinical history*.
 
-See `PROGRESS.md` for the milestone log, commands run, and results.
+Continue the visit: add a *Prescription* item and use **Review & apply to medication list** (nothing reaches the
+medication list until you confirm); add a *Result* and upload its PDF with **Attach to** set to that result;
+**Schedule follow-up** links a new visit to this one, and both appear in the patient's clinical history.
+
+## Configuring integrations
+
+- **Google Calendar.** In Google Cloud, enable the Calendar API and create an OAuth web client whose redirect URI is
+  `<PUBLIC_ORIGIN>/api/integrations/google/callback`. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`
+  and restart. In **Integrations**, connect, tick the calendars to sync, pick the default person and type for each, then
+  **Sync now**. Only selected calendars sync; only owner/writer calendars accept tracker events; only scheduling fields
+  and the discreet title are sent. Without credentials (and outside production) **Connect simulated account** uses
+  the in-memory fixture so the whole flow can be tried.
+- **Barcodes.** Default provider is Open Food Facts (no key). `BARCODE_PROVIDER=fixture` uses fictional test barcodes
+  (`0000000000017` found, `0000000000999` unknown).
+- **iPhone / HealthKit.** See `ios/README.md`. The phone signs in with `client: "ios"` and shows who in the household can
+  see the data before it connects.
+- **Spreadsheets / Apple Health export.** Profile page → *Import*; templates are downloadable there.
+
+## Milestone status
+
+See `PROGRESS.md` for the milestone log, exact commands and results, and the **Handoff checklist**
+(implemented / fixture-tested / live-verified) with the steps still needed against live services.

@@ -22,7 +22,7 @@ export async function getVisit(db: Db, access: Access, visitId: string) {
   const [items, tasks, attachments, followUps, event] = await Promise.all([
     many(db, `SELECT id, kind, origin, body, data, status, created_by, created_at FROM visit_items WHERE visit_id=$1 ORDER BY created_at, id`, [visitId]),
     many(db, `SELECT id, title, owner_profile_id, due_date, completed_at, event_id FROM visit_tasks WHERE visit_id=$1 ORDER BY due_date NULLS LAST, created_at`, [visitId]),
-    many(db, `SELECT id, filename, content_type, size_bytes, created_at, uploaded_by FROM attachments WHERE visit_id=$1 ORDER BY created_at`, [visitId]),
+    many(db, `SELECT id, filename, content_type, size_bytes, created_at, uploaded_by, visit_item_id FROM attachments WHERE visit_id=$1 ORDER BY created_at`, [visitId]),
     many(db, `SELECT id, scheduled_start, provider, status FROM visits WHERE follow_up_of=$1 ORDER BY scheduled_start`, [visitId]),
     v.event_id ? one(db, `SELECT id, title, start_at, end_at, time_zone, status, version FROM events WHERE id=$1`, [v.event_id]) : null,
   ]);
@@ -88,14 +88,15 @@ export async function patientHistory(db: Db, access: Access, profileId: string) 
 
 const ALLOWED_TYPES = /^(application\/pdf|image\/(png|jpeg|heic|webp)|text\/plain|text\/csv|application\/vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|spreadsheetml\.sheet))$/;
 
-export async function addAttachment(db: Db, access: Access, visitId: string, file: { filename: string; contentType: string; bytes: Buffer }) {
+export async function addAttachment(db: Db, access: Access, visitId: string, file: { filename: string; contentType: string; bytes: Buffer; itemId?: string | null }) {
   const v = await loadVisitForAccess(db, access, visitId, 'edit');
   if (!ALLOWED_TYPES.test(file.contentType)) throw badRequest(`file type ${file.contentType} not accepted`);
+  if (file.itemId && !(await one(db, `SELECT 1 FROM visit_items WHERE id=$1 AND visit_id=$2`, [file.itemId, visitId]))) throw badRequest('item is not part of this visit');
   const key = await getStore().put(file.bytes);
   const sha = crypto.createHash('sha256').update(file.bytes).digest('hex');
-  return one(db, `INSERT INTO attachments (household_id, subject_profile_id, category, visit_id, filename, content_type, size_bytes, sha256, storage_key, uploaded_by)
-    VALUES ($1,$2,'visits',$3,$4,$5,$6,$7,$8,$9) RETURNING id, filename, content_type, size_bytes, sha256, created_at`,
-    [access.actor.householdId, v.subject_profile_id, visitId, file.filename.slice(0, 200), file.contentType, file.bytes.length, sha, key, access.actor.profileId]);
+  return one(db, `INSERT INTO attachments (household_id, subject_profile_id, category, visit_id, filename, content_type, size_bytes, sha256, storage_key, uploaded_by, visit_item_id)
+    VALUES ($1,$2,'visits',$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, filename, content_type, size_bytes, sha256, created_at, visit_item_id`,
+    [access.actor.householdId, v.subject_profile_id, visitId, file.filename.slice(0, 200), file.contentType, file.bytes.length, sha, key, access.actor.profileId, file.itemId ?? null]);
 }
 
 /** Authenticated download: authorization is checked against the attachment's subject on every request. */
