@@ -29,9 +29,14 @@ function setSessionCookie(reply: any, token: string) {
 }
 
 export async function registerRoutes(app: FastifyInstance) {
+  // Health check for the hosting platform: process up and database reachable. Reveals nothing else.
+  app.get('/api/health', async (_req, reply) => {
+    try { await getPool().query('SELECT 1'); return { ok: true }; }
+    catch { return reply.status(503).send({ ok: false }); }
+  });
+
   const db = getPool();
 
-  app.get('/api/health', async () => ({ ok: true }));
 
   // ---------- Authentication ----------
   const Register = z.object({

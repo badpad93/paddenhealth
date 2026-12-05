@@ -1,10 +1,16 @@
 import crypto from 'node:crypto';
 import { config } from './config';
 
+/**
+ * A 32-byte base64 key is used as-is. Any other high-entropy secret of at least 32 characters (e.g. one generated
+ * by the hosting platform) is hashed to 32 bytes. Changing or losing the key makes stored attachments and tokens unreadable.
+ */
 function key(): Buffer {
-  const k = Buffer.from(config.dataEncryptionKey, 'base64');
-  if (k.length !== 32) throw new Error('DATA_ENCRYPTION_KEY must be 32 bytes, base64-encoded');
-  return k;
+  const raw = config.dataEncryptionKey;
+  const k = Buffer.from(raw, 'base64');
+  if (k.length === 32 && /^[A-Za-z0-9+/]+={0,2}$/.test(raw)) return k;
+  if (raw.length >= 32) return crypto.createHash('sha256').update(raw, 'utf8').digest();
+  throw new Error('DATA_ENCRYPTION_KEY must be 32 bytes base64-encoded, or a random secret of at least 32 characters');
 }
 
 /** AES-256-GCM. Layout: iv(12) | tag(16) | ciphertext. */

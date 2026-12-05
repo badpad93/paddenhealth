@@ -142,3 +142,9 @@ Legend: **I** implemented · **F** exercised by automated tests against fixtures
 - Sync is on demand ("Sync now" / API); no Google push channels or scheduled background job yet.
 - Planner uses greedy nearest-slot placement; planner items are single events, not series.
 - Browser barcode scanning is typed input; notifications are an in-app list (no email/push).
+
+## Deployment fix — Vercel showed a blank page
+Cause: only the web front end was deployed to Vercel; `vercel.json` sent `/api/*` to a placeholder host, so every API call failed and the app never left its loading state.
+Changes: `render.yaml` Blueprint (API web service + Postgres + disk), `vercel.json` now forwards to `paddenhealth-api.onrender.com`, `/api/health` checks the database, `tsx` moved to runtime dependencies (Render installs in production mode), encryption key accepts a platform-generated secret, and the web app shows a "can't connect to the server" message with Try again instead of a blank page.
+Checks: production-mode start against a fresh database with a generated key → health ok, Secure session cookie, encrypted attachment round-trip, simulated Google disabled; blank-page reproduced and fixed with a local Vercel-style server; `npm test` 33/33; `npm run e2e` 11/11.
+Not verified: the actual Render and Vercel deployments (no access from the development environment).

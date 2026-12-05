@@ -1,0 +1,48 @@
+# Render Blueprint: the API server (which also serves the web app) and its PostgreSQL database.
+# Create it from the Render dashboard: New → Blueprint → pick this repository.
+services:
+  - type: web
+    name: paddenhealth-api
+    runtime: node
+    plan: starter            # paid plan: stays awake and can keep a persistent disk for attachments
+    region: oregon
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start  # runs database migrations on start, then listens on $PORT
+    healthCheckPath: /api/health
+    disk:
+      name: attachments
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATABASE_URL
+        fromDatabase:
+          name: paddenhealth-db
+          property: connectionString
+      - key: DATA_ENCRYPTION_KEY   # generated once; back it up — losing it makes attachments and Google tokens unreadable
+        generateValue: true
+      - key: ATTACHMENT_DIR
+        value: /var/data/attachments
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: PUBLIC_ORIGIN         # the address people open, e.g. https://paddenhealth.vercel.app
+        sync: false
+      - key: GOOGLE_CLIENT_ID      # optional; leave empty until Google Calendar is set up
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI   # PUBLIC_ORIGIN + /api/integrations/google/callback
+        sync: false
+
+databases:
+  - name: paddenhealth-db
+    plan: basic-256mb
+    region: oregon
+    databaseName: paddenhealth
+    user: paddenhealth
+    postgresMajorVersion: "16"
