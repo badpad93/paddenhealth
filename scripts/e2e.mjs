@@ -1,0 +1,108 @@
+// End-to-end browser journeys against a real server and a throwaway PostgreSQL database.
+// Usage: npm run build && npm run e2e   (needs Playwright + Chromium available)
+import { spawn, execSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const PORT = 3999;
+const BASE = `http://127.0.0.1:${PORT}`;
+const DB = process.env.E2E_DATABASE_URL ?? 'postgres://fht:fht@localhost:5432/fht_e2e';
+execSync(`psql "${DB}" -qc "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"`, { stdio: 'inherit' });
+
+const server = spawn('npx', ['tsx', 'server/src/index.ts'], {
+  env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), ATTACHMENT_DIR: './data/e2e-attachments', LOG_LEVEL: 'warn' },
+  stdio: ['ignore', 'inherit', 'inherit'],
+});
+const stop = () => server.kill('SIGTERM');
+for (let i = 0; i < 60; i++) {
+  try { if ((await fetch(`${BASE}/api/health`)).ok) break; } catch {}
+  await new Promise((r) => setTimeout(r, 250));
+}
+
+const results = [];
+async function step(name, fn) {
+  try { await fn(); results.push(['PASS', name]); console.log('PASS', name); }
+  catch (e) { results.push(['FAIL', name]); console.log('FAIL', name, '\n', e.message); throw e; }
+}
+
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  page.on('pageerror', (e) => console.log('pageerror', e.message));
+
+  await step('register household admin', async () => {
+    await page.goto(BASE);
+    await page.getByRole('button', { name: 'New household' }).click();
+    await page.getByLabel('Your name').fill('Alex Rivera');
+    await page.getByLabel('Household name').fill('Rivera family');
+    await page.getByLabel('Email').fill('alex@rivera.test');
+    await page.getByLabel('Password').fill('correct-horse-battery');
+    await page.getByRole('button', { name: 'Create household' }).click();
+    await page.getByRole('heading', { name: 'Calendar' }).waitFor();
+  });
+
+  await step('create managed child profile', async () => {
+    await page.getByRole('link', { name: 'People & sharing' }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Casey Rivera');
+    await page.getByRole('button', { name: 'Add person' }).click();
+    await page.getByRole('cell', { name: 'Casey Rivera' }).waitFor();
+  });
+
+  await step('schedule doctor visit for the child', async () => {
+    await page.getByRole('link', { name: 'Calendar' }).click();
+    await page.getByRole('button', { name: 'New event' }).click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByLabel('Title').fill('Pediatric checkup');
+    await dlg.getByLabel('Patient').selectOption({ label: 'Casey Rivera' });
+    await dlg.getByLabel('Provider').fill('Dr. Imani Vance');
+    await dlg.getByLabel('Specialty').fill('Pediatrics');
+    await dlg.getByRole('checkbox', { name: 'Alex Rivera' }).check();
+    await dlg.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('heading', { name: /Pediatric checkup/ }).waitFor();
+  });
+
+  await step('find it through Person and Type filters', async () => {
+    await page.getByRole('link', { name: 'Calendar' }).click();
+    await page.getByRole('button', { name: 'Next week' }).waitFor();
+    // Tomorrow may fall in next week.
+    const findIn = async () => page.locator('.event', { hasText: 'Pediatric checkup' }).count();
+    const persons = page.getByLabel('Person filter');
+    const types = page.getByLabel('Type filter');
+    await persons.getByText('Casey Rivera').click();
+    await types.getByText('Appointment').click();
+    await page.waitForTimeout(300);
+    if (!(await findIn())) { await page.getByRole('button', { name: 'Next week' }).click(); await page.waitForTimeout(300); }
+    if ((await findIn()) !== 1) throw new Error('appointment not found with Person=Casey, Type=Appointment');
+    await types.getByText('Workout').click();      // any selected type -> still shown
+    await types.getByText('Appointment').click();  // now only Workout selected -> hidden
+    await page.waitForTimeout(300);
+    if ((await findIn()) !== 0) throw new Error('appointment should be hidden by Type=Workout');
+    await types.getByText('Appointment').click();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: 'test-results/m1-calendar-filtered.png' });
+  });
+
+  await step('open the visit, add a question, reload and still see it', async () => {
+    await page.locator('.event', { hasText: 'Pediatric checkup' }).click();
+    await page.getByRole('heading', { name: /Pediatric checkup/ }).waitFor();
+    const form = page.getByRole('form', { name: 'Add to visit' });
+    await form.getByLabel('Text').fill('Is the rash related to the new soap?');
+    await form.getByRole('button', { name: 'Add' }).click();
+    await page.getByText('Is the rash related to the new soap?').waitFor();
+    await page.reload();
+    await page.getByText('Is the rash related to the new soap?').waitFor();
+    await page.screenshot({ path: 'test-results/m1-visit.png' });
+  });
+
+  await step('patient history locates the visit', async () => {
+    await page.getByRole('link', { name: 'Casey Rivera' }).first().click();
+    await page.getByRole('heading', { name: 'Clinical history' }).waitFor();
+    await page.getByText('Dr. Imani Vance').waitFor();
+  });
+} finally {
+  await browser.close();
+  stop();
+}
+const failed = results.filter((r) => r[0] === 'FAIL').length;
+console.log(`\n${results.length - failed}/${results.length} e2e steps passed`);
+process.exit(failed ? 1 : 0);
