@@ -4,7 +4,7 @@ import { afterScheduleChange, type ReplanResult } from './planner';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { explainDbError, getPool, many, one, tx } from './db';
-import { config } from './config';
+import { config, settingsReport } from './config';
 import { requireAccess, SESSION_COOKIE, tokenFrom } from './app';
 import { createSession, destroySession, verifyPassword } from './auth';
 import { can, permittedProfiles } from './authz';
@@ -33,9 +33,9 @@ export async function registerRoutes(app: FastifyInstance) {
   app.get('/api/health', async (_req, reply) => {
     try {
       const r = await getPool().query(`SELECT to_regclass('public.households') IS NOT NULL AS ready`);
-      if (!r.rows[0].ready) return reply.status(503).send({ ok: false, reason: 'database tables have not been created' });
-      return { ok: true };
-    } catch (e) { return reply.status(503).send({ ok: false, reason: explainDbError(e) }); }
+      if (!r.rows[0].ready) return reply.status(503).send({ ok: false, reason: 'database tables have not been created', ...settingsReport() });
+      return { ok: true, ...settingsReport() };
+    } catch (e) { return reply.status(503).send({ ok: false, reason: explainDbError(e), ...settingsReport() }); }
   });
 
   const db = getPool();

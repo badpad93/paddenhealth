@@ -93,7 +93,9 @@ attachments. Files are encrypted on the server before upload, so Supabase only h
    on first upload), and the `GOOGLE_*` variables later.
 3. **Redeploy** (Deployments → ⋯ → Redeploy). The build runs the database migrations, then builds the app and API.
 4. Open `https://<your-site>/api/health`: `{"ok":true}` means the API reaches the database; otherwise `reason`
-   says what to fix (missing `DATABASE_URL`, wrong password, unreachable host, an existing table in the way, …). Then open the site
+   says what to fix (missing `DATABASE_URL`, wrong password, unreachable host, an existing table in the way, …).
+   It also lists which settings the server can see (`true`/`false` only, never values) and which deployment
+   answered (`production`/`preview` and the commit), to spot a variable that isn't reaching the live site. Then open the site
    and create your household.
 
 Limits on Vercel's free plan: uploads up to about 4.5 MB per file, and each request must finish within 60 seconds,

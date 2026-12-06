@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app';
 import { migrate, type Migration } from './migrate';
 import { explainDbError } from './db';
+import { settingsReport } from './config';
 
 // The SQL migrations are embedded at build time (scripts/build-vercel.mjs), so a cold start can bring an empty
 // or older database up to date even if the build ran without database access.
@@ -37,7 +38,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   try { app = await ready; }
   catch {
     res.statusCode = 503; res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ ok: false, error: `Server is misconfigured: ${lastStartupError}`, reason: lastStartupError }));
+    res.end(JSON.stringify({ ok: false, error: `Server is misconfigured: ${lastStartupError}`, reason: lastStartupError, ...settingsReport() }));
     return;
   }
   req.url = originalUrl(req.url ?? '/api');
