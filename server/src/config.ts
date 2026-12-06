@@ -42,3 +42,20 @@ export const config = {
   get barcodeProvider() { return env('BARCODE_PROVIDER', 'openfoodfacts'); },
   get openFoodFactsBaseUrl() { return env('OPENFOODFACTS_BASE_URL', 'https://world.openfoodfacts.org'); },
 };
+
+// Settings whose PRESENCE (never value) the health check reports, to diagnose hosting configuration.
+const REPORTED_SETTINGS = ['DATABASE_URL', 'POSTGRES_URL', 'DATABASE_SSL', 'DATABASE_CA', 'DATA_ENCRYPTION_KEY', 'ATTACHMENT_STORAGE',
+  'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_BUCKET', 'COOKIE_SECURE', 'PUBLIC_ORIGIN',
+  'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REDIRECT_URI'] as const;
+
+/** Which settings are set (true/false only) and which deployment is answering. Contains no values. */
+export function settingsReport() {
+  const set = (k: string) => typeof process.env[k] === 'string' && process.env[k]!.trim() !== '';
+  return {
+    deployment: {
+      environment: process.env.VERCEL_ENV ?? null,             // production | preview | development (Vercel)
+      commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null,
+    },
+    settings: Object.fromEntries(REPORTED_SETTINGS.map((k) => [k, set(k)])),
+  };
+}

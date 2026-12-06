@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { SupabaseStore } from '../src/storage';
 import { originalUrl } from '../src/vercel';
 import { explainDbError, poolConfig } from '../src/db';
+import { settingsReport } from '../src/config';
 
 function fakeSupabase(opts: { publicBucket?: boolean } = {}) {
   const objects = new Map<string, Buffer>(); const buckets = new Map<string, any>();
@@ -96,5 +97,19 @@ describe('Supabase connection defaults and start-up diagnostics', () => {
     ];
     for (const [e, re] of cases) expect(explainDbError(e)).toMatch(re);
     expect(explainDbError(new Error('postgres://u:secret@h/db broke'))).not.toContain('secret');
+  });
+});
+
+describe('settings report', () => {
+  const saved = { ...process.env };
+  afterEach(() => { process.env = { ...saved }; });
+  it('reports which settings are present and which deployment answered, never the values', () => {
+    process.env.DATABASE_URL = 'postgres://u:super-secret@h/db'; process.env.SUPABASE_SERVICE_ROLE_KEY = 'svc-secret';
+    process.env.DATA_ENCRYPTION_KEY = '   '; delete process.env.POSTGRES_URL;
+    process.env.VERCEL_ENV = 'production'; process.env.VERCEL_GIT_COMMIT_SHA = 'abcdef1234567';
+    const r = settingsReport();
+    expect(r.deployment).toEqual({ environment: 'production', commit: 'abcdef1' });
+    expect(r.settings).toMatchObject({ DATABASE_URL: true, POSTGRES_URL: false, DATA_ENCRYPTION_KEY: false, SUPABASE_SERVICE_ROLE_KEY: true });
+    expect(JSON.stringify(r)).not.toMatch(/secret/);
   });
 });
