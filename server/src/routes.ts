@@ -31,8 +31,11 @@ function setSessionCookie(reply: any, token: string) {
 export async function registerRoutes(app: FastifyInstance) {
   // Health check for the hosting platform: process up and database reachable. Reveals nothing else.
   app.get('/api/health', async (_req, reply) => {
-    try { await getPool().query('SELECT 1'); return { ok: true }; }
-    catch { return reply.status(503).send({ ok: false }); }
+    try {
+      const r = await getPool().query(`SELECT to_regclass('public.households') IS NOT NULL AS ready`);
+      if (!r.rows[0].ready) return reply.status(503).send({ ok: false, reason: 'database tables have not been created' });
+      return { ok: true };
+    } catch { return reply.status(503).send({ ok: false, reason: 'database unreachable' }); }
   });
 
   const db = getPool();
