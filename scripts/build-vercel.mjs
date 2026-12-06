@@ -9,9 +9,10 @@ const root = path.resolve(import.meta.dirname, '..');
 const out = path.join(root, '.vercel/output');
 const run = (cmd) => execSync(cmd, { cwd: root, stdio: 'inherit' });
 
-if (process.env.DATABASE_URL && !process.env.SKIP_MIGRATIONS) {
+if ((process.env.DATABASE_URL || process.env.POSTGRES_URL) && !process.env.SKIP_MIGRATIONS) {
   console.log('Running database migrations…');
-  run('npx tsx server/src/migrate.ts');
+  // A failure here doesn't stop the deploy: the function retries on start-up and reports the reason at /api/health.
+  try { run('npx tsx server/src/migrate.ts'); } catch { console.warn('Migrations failed during the build; they will be retried when the server starts.'); }
 } else {
   console.log('DATABASE_URL not set (or SKIP_MIGRATIONS): skipping migrations.');
 }

@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app';
 import { migrate, type Migration } from './migrate';
+import { explainDbError } from './db';
 
 // The SQL migrations are embedded at build time (scripts/build-vercel.mjs), so a cold start can bring an empty
 // or older database up to date even if the build ran without database access.
@@ -12,6 +13,7 @@ process.env.NODE_ENV ||= 'production';
 process.env.PG_POOL_MAX ||= '3';            // many small instances share the database's connection limit
 
 let ready: Promise<FastifyInstance> | null = null;
+let lastStartupError = '';
 
 /** Requests reach this function as /api?__path=<rest> (see the routes in scripts/build-vercel.mjs); restore /api/<rest>. */
 export function originalUrl(url: string): string {
@@ -30,11 +32,12 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     if (typeof __MIGRATIONS__ !== 'undefined' && process.env.MIGRATE_ON_START !== 'false') await migrate((m) => app.log.info(m), __MIGRATIONS__);
     await app.ready();
     return app;
-  })().catch((e) => { ready = null; console.error('startup failed:', (e as Error).message); throw e; });
+  })().catch((e) => { ready = null; lastStartupError = explainDbError(e); console.error('startup failed:', (e as Error).message); throw e; });
   let app: FastifyInstance;
   try { app = await ready; }
   catch {
-    res.statusCode = 503; res.setHeader('content-type', 'application/json'); res.end('{"error":"Server is starting or misconfigured"}');
+    res.statusCode = 503; res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ ok: false, error: `Server is misconfigured: ${lastStartupError}`, reason: lastStartupError }));
     return;
   }
   req.url = originalUrl(req.url ?? '/api');
