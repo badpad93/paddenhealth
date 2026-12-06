@@ -11,9 +11,23 @@ export type Db = pg.Pool | pg.PoolClient;
 
 let pool: pg.Pool | null = null;
 export function getPool(): pg.Pool {
-  if (!pool) pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
+  if (!pool) pool = new pg.Pool(poolConfig());
   return pool;
 }
+/** Connection settings. With TLS configured explicitly, any sslmode in the URL is dropped so it cannot override it. */
+export function poolConfig(): pg.PoolConfig {
+  let connectionString = config.databaseUrl;
+  let ssl: pg.PoolConfig['ssl'] = undefined;
+  if (config.databaseCa) ssl = { ca: config.databaseCa.replace(/\\n/g, '\n'), rejectUnauthorized: true };
+  else if (config.databaseSsl === 'require') ssl = { rejectUnauthorized: false };
+  if (ssl) {
+    const u = new URL(connectionString);
+    for (const k of ['sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'ssl']) u.searchParams.delete(k);
+    connectionString = u.toString();
+  }
+  return { connectionString, ssl, max: config.poolMax, idleTimeoutMillis: 10_000 };
+}
+
 export async function closePool() {
   if (pool) { await pool.end(); pool = null; }
 }
