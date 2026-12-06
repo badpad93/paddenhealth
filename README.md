@@ -87,10 +87,13 @@ attachments. Files are encrypted on the server before upload, so Supabase only h
    | `COOKIE_SECURE` | `true` |
    | `PUBLIC_ORIGIN` | your site address, e.g. `https://paddenhealth.vercel.app` |
 
+   If you connected Supabase through Vercel's integration, its `POSTGRES_URL` is used when `DATABASE_URL` is absent
+   (switched to the session pooler automatically). For Supabase hosts TLS defaults to `require`.
    Don't set `NODE_ENV`; the function sets it. Optional: `SUPABASE_BUCKET` (default `attachments`, created private
    on first upload), and the `GOOGLE_*` variables later.
 3. **Redeploy** (Deployments → ⋯ → Redeploy). The build runs the database migrations, then builds the app and API.
-4. Open `https://<your-site>/api/health`: `{"ok":true}` means the API reaches the database. Then open the site
+4. Open `https://<your-site>/api/health`: `{"ok":true}` means the API reaches the database; otherwise `reason`
+   says what to fix (missing `DATABASE_URL`, wrong password, unreachable host, an existing table in the way, …). Then open the site
    and create your household.
 
 Limits on Vercel's free plan: uploads up to about 4.5 MB per file, and each request must finish within 60 seconds,

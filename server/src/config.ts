@@ -9,7 +9,13 @@ function env(name: string, fallback?: string): string {
 }
 
 export const config = {
-  get databaseUrl() { return env('DATABASE_URL', 'postgres://fht:fht@localhost:5432/fht_dev'); },
+  // DATABASE_URL, or POSTGRES_URL as set by the Vercel–Supabase integration. Production never falls back to localhost.
+  get databaseUrl() {
+    const v = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+    if (v) return v;
+    if (process.env.NODE_ENV === 'production') throw new Error('DATABASE_URL is not set');
+    return 'postgres://fht:fht@localhost:5432/fht_dev';
+  },
   get port() { return Number(env('PORT', '3000')); },
   get publicOrigin() { return env('PUBLIC_ORIGIN', 'http://localhost:3000'); },
   get cookieSecure() { return env('COOKIE_SECURE', 'false') === 'true'; },
@@ -22,7 +28,7 @@ export const config = {
   get supabaseBucket() { return env('SUPABASE_BUCKET', 'attachments'); },
   // Database TLS: DATABASE_CA (PEM certificate) verifies the server; DATABASE_SSL=require encrypts without verifying.
   get databaseCa() { return process.env.DATABASE_CA ?? ''; },
-  get databaseSsl() { return env('DATABASE_SSL', 'off'); },
+  get databaseSsl() { return process.env.DATABASE_SSL ?? ''; },
   get poolMax() { return Number(env('PG_POOL_MAX', '10')); },
   get storageDir() { return env('ATTACHMENT_DIR', './data/attachments'); },
   // 32-byte key, base64. Encrypts attachment bytes at rest and integration tokens in the DB.

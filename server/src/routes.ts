@@ -3,7 +3,7 @@ import * as meds from './medications';
 import { afterScheduleChange, type ReplanResult } from './planner';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { getPool, many, one, tx } from './db';
+import { explainDbError, getPool, many, one, tx } from './db';
 import { config } from './config';
 import { requireAccess, SESSION_COOKIE, tokenFrom } from './app';
 import { createSession, destroySession, verifyPassword } from './auth';
@@ -35,7 +35,7 @@ export async function registerRoutes(app: FastifyInstance) {
       const r = await getPool().query(`SELECT to_regclass('public.households') IS NOT NULL AS ready`);
       if (!r.rows[0].ready) return reply.status(503).send({ ok: false, reason: 'database tables have not been created' });
       return { ok: true };
-    } catch { return reply.status(503).send({ ok: false, reason: 'database unreachable' }); }
+    } catch (e) { return reply.status(503).send({ ok: false, reason: explainDbError(e) }); }
   });
 
   const db = getPool();

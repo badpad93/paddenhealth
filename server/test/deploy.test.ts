@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { SupabaseStore } from '../src/storage';
 import { originalUrl } from '../src/vercel';
-import { poolConfig } from '../src/db';
+import { explainDbError, poolConfig } from '../src/db';
 
 function fakeSupabase(opts: { publicBucket?: boolean } = {}) {
   const objects = new Map<string, Buffer>(); const buckets = new Map<string, any>();
@@ -64,5 +64,37 @@ describe('database TLS settings', () => {
     expect(poolConfig().ssl).toEqual({ ca: '-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----', rejectUnauthorized: true });
     delete process.env.DATABASE_CA; delete process.env.DATABASE_SSL;
     expect(poolConfig().ssl).toBeUndefined();
+  });
+});
+
+describe('Supabase connection defaults and start-up diagnostics', () => {
+  const saved = { ...process.env };
+  afterEach(() => { process.env = { ...saved }; });
+  it('uses the integration POSTGRES_URL, switches the transaction pooler to session mode, and encrypts by default', () => {
+    delete process.env.DATABASE_URL; delete process.env.DATABASE_SSL; delete process.env.DATABASE_CA;
+    process.env.POSTGRES_URL = 'postgres://postgres.abcd:pw@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require&supa=base-pooler.x';
+    const c = poolConfig();
+    expect(c.connectionString).toBe('postgres://postgres.abcd:pw@aws-0-us-east-1.pooler.supabase.com:5432/postgres');
+    expect(c.ssl).toEqual({ rejectUnauthorized: false });
+    process.env.DATABASE_SSL = 'off';
+    expect(poolConfig().ssl).toBeUndefined();
+  });
+  it('never falls back to a local database in production', () => {
+    delete process.env.DATABASE_URL; delete process.env.POSTGRES_URL; process.env.NODE_ENV = 'production';
+    expect(() => poolConfig()).toThrow('DATABASE_URL is not set');
+  });
+  it('explains common failures without echoing secrets', () => {
+    const cases: [unknown, RegExp][] = [
+      [new Error('DATABASE_URL is not set'), /not set/],
+      [Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), { code: 'ECONNREFUSED', address: '127.0.0.1' }), /not set/],
+      [Object.assign(new Error('getaddrinfo ENOTFOUND db.x'), { code: 'ENOTFOUND', hostname: 'db.x' }), /host not found \(db\.x\)/],
+      [Object.assign(new Error('connect ENETUNREACH 2600::1'), { code: 'ENETUNREACH' }), /Session pooler/],
+      [Object.assign(new Error('password authentication failed for user "postgres"'), { code: '28P01' }), /password/],
+      [new Error('Tenant or user not found'), /postgres\.<project-ref>/],
+      [Object.assign(new Error('self-signed certificate in certificate chain'), { code: 'SELF_SIGNED_CERT_IN_CHAIN' }), /DATABASE_SSL=require/],
+      [new Error('migration 001_core.sql failed: relation "profiles" already exists'), /"profiles" already exists/],
+    ];
+    for (const [e, re] of cases) expect(explainDbError(e)).toMatch(re);
+    expect(explainDbError(new Error('postgres://u:secret@h/db broke'))).not.toContain('secret');
   });
 });
