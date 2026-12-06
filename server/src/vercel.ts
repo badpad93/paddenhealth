@@ -2,6 +2,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app';
+import { migrate, type Migration } from './migrate';
+
+// The SQL migrations are embedded at build time (scripts/build-vercel.mjs), so a cold start can bring an empty
+// or older database up to date even if the build ran without database access.
+declare const __MIGRATIONS__: Migration[];
 
 process.env.NODE_ENV ||= 'production';
 process.env.PG_POOL_MAX ||= '3';            // many small instances share the database's connection limit
@@ -20,7 +25,12 @@ export function originalUrl(url: string): string {
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
-  ready ??= buildApp().then(async (a) => { await a.ready(); return a; }).catch((e) => { ready = null; throw e; });
+  ready ??= (async () => {
+    const app = await buildApp();
+    if (typeof __MIGRATIONS__ !== 'undefined' && process.env.MIGRATE_ON_START !== 'false') await migrate((m) => app.log.info(m), __MIGRATIONS__);
+    await app.ready();
+    return app;
+  })().catch((e) => { ready = null; console.error('startup failed:', (e as Error).message); throw e; });
   let app: FastifyInstance;
   try { app = await ready; }
   catch {

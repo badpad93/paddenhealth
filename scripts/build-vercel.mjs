@@ -29,6 +29,8 @@ await build({
   outfile: path.join(fn, 'index.mjs'),
   bundle: true, platform: 'node', format: 'esm', target: 'node22', sourcemap: false, legalComments: 'none',
   external: ['pg-native'],
+  define: { __MIGRATIONS__: JSON.stringify(fs.readdirSync(path.join(root, 'db/migrations')).filter((f) => f.endsWith('.sql')).sort()
+    .map((name) => ({ name, sql: fs.readFileSync(path.join(root, 'db/migrations', name), 'utf8') }))) },
   // CommonJS dependencies inside an ESM bundle need require/__dirname.
   banner: { js: "import { createRequire as __cr } from 'node:module'; import { fileURLToPath as __fu } from 'node:url'; import __p from 'node:path'; const require = __cr(import.meta.url); const __filename = __fu(import.meta.url); const __dirname = __p.dirname(__filename);" },
   logLevel: 'warning',
