@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { get, patch, post } from '../api';
 import { ErrorNote, useApp } from '../App';
+import { BarcodeScanner, cameraAvailable } from '../BarcodeScanner';
 
 const NUTR: [string, string][] = [['energy_kcal', 'kcal'], ['protein_g', 'Protein g'], ['carbs_g', 'Carbs g'], ['fat_g', 'Fat g'], ['fiber_g', 'Fiber g'], ['sodium_mg', 'Sodium mg']];
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -43,6 +44,7 @@ export function FoodPage() {
   const [err, setErr] = useState<unknown>(null);
   const [scan, setScan] = useState('');
   const [scanResult, setScanResult] = useState<any>(null);
+  const [camera, setCamera] = useState(false);
   const [newFood, setNewFood] = useState(false);
   const [recipe, setRecipe] = useState<{ name: string; yieldServings: number; ingredients: { foodId: string; quantity: number; unit: string }[] }>({ name: '', yieldServings: 4, ingredients: [] });
   const [plan, setPlan] = useState<any>({ kind: 'recipe', recipeId: '', foodId: '', date: today(), time: '18:30', title: '', people: {} as Record<string, number> });
@@ -57,6 +59,7 @@ export function FoodPage() {
   useEffect(() => { get('/api/recipes').then(setRecipes, setErr); }, []);
   const weekRange = () => { const s = new Date(plan.date + 'T00:00:00'); s.setDate(s.getDate() - ((s.getDay() + 6) % 7)); const e = new Date(s); e.setDate(e.getDate() + 7); return { from: s.toISOString(), to: e.toISOString() }; };
   const run = async (fn: () => Promise<void>) => { try { setErr(null); await fn(); } catch (e) { setErr(e); } };
+  const lookUp = (code: string) => run(async () => { setScanResult(null); setScanResult(await get(`/api/barcodes/${encodeURIComponent(code.trim())}`)); loadFoods(); });
   const openPlan = (id: string) => run(async () => setPlanDetail(await get(`/api/meal-plans/${id}`)));
 
   return (
@@ -135,10 +138,12 @@ export function FoodPage() {
         <div>
           <section className="card">
             <h3>Scan or type a barcode</h3>
-            <form className="row" onSubmit={(e) => { e.preventDefault(); run(async () => { setScanResult(await get(`/api/barcodes/${scan.trim()}`)); loadFoods(); }); }}>
+            <form className="row wrap" onSubmit={(e) => { e.preventDefault(); lookUp(scan); }}>
               <input aria-label="Barcode" value={scan} onChange={(e) => setScan(e.target.value)} placeholder="UPC / EAN" inputMode="numeric" />
               <button type="submit">Look up</button>
+              {cameraAvailable() && !camera && <button type="button" onClick={() => { setScanResult(null); setCamera(true); }}>Scan with camera</button>}
             </form>
+            {camera && <BarcodeScanner onClose={() => setCamera(false)} onDetected={(code) => { setCamera(false); setScan(code); lookUp(code); }} />}
             {scanResult?.status === 'unknown' && <FoodEditor barcode={scan.trim()} onSaved={() => { setScanResult(null); loadFoods(); }} />}
             {scanResult?.food && <p className="small">{scanResult.food.name} {scanResult.cached ? '(from household cache)' : ''} {scanResult.status === 'corrected' ? '· household correction' : ''}</p>}
           </section>

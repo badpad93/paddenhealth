@@ -96,6 +96,9 @@ describe('milestone 4: barcode lookup and food data', () => {
     expect(first).toMatchObject({ status: 'found', cached: false, food: { name: 'Crunchy Apple Chips (fixture)', serving_grams: 28 } });
     expect(first.food.nutrients.fiber_g).toBeNull(); // unknown stays unknown
     expect((await a.ok(a.get('/api/barcodes/0000000000017'))).cached).toBe(true);
+    // The same pack read as 12-digit UPC-A (how scanners and US labels show it) finds the same food.
+    expect(await a.ok(a.get('/api/barcodes/000000000017'))).toMatchObject({ cached: true, food: { id: first.food.id } });
+    expect((await a.ok(a.get('/api/foods?q=000000000017'))).map((f: any) => f.id)).toEqual([first.food.id]);
     expect(provider.calls).toBe(1);
 
     expect(await a.ok(a.get('/api/barcodes/0000000000999'))).toMatchObject({ status: 'unknown', cached: false });

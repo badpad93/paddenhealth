@@ -164,3 +164,9 @@ Checks: empty database + build without migrations → sign-up succeeds, 6 migrat
 The function's start-up (database connection + migrations) failed and the reason was only in the function logs.
 Changes: start-up failures and `/api/health` now give a plain, secret-free reason (DATABASE_URL missing, password rejected, host not found/unreachable, Supabase user format, TLS, existing table in the way, migration error); `POSTGRES_URL` from the Vercel–Supabase integration is accepted; Supabase's transaction pooler port 6543 is switched to the session pooler 5432; TLS defaults to `require` for Supabase hosts; production never falls back to a local database; a failed build-time migration no longer fails the deploy (retried at start-up).
 Checks: through the Vercel build output — no DATABASE_URL, wrong password, pre-existing `profiles` table, unknown host each return the matching message; integration-style `POSTGRES_URL` on an empty database starts and serves requests. `npm test` 40/40; `npm run e2e` 11/11; `E2E_TARGET=vercel npm run e2e` 11/11.
+
+## Camera barcode scanning
+- Food page: **Scan with camera** opens the rear camera, reads EAN-13/EAN-8/UPC-A/UPC-E, checks the check digit, fills in the number and looks it up. Uses the browser's BarcodeDetector where available (Chrome on Android), else ZXing loaded on demand (iPhone Safari, desktop). Clear messages for blocked/missing/busy camera.
+- Barcodes are stored canonically: a valid 12-digit UPC-A becomes its 13-digit EAN-13 (leading 0). Migration 007 converts existing foods and cache rows (a household correction wins if both forms were cached).
+- Tests: check-digit/UPC-E unit tests; API test that the 12- and 13-digit forms find the same food; e2e journey with a fake camera that shows a generated EAN-13 (`scripts/barcode-video.mjs`), on both the server and the Vercel build.
+- UNVERIFIED: real phones and real Open Food Facts lookups (no camera or outside network in CI).
