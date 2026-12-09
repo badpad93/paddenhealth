@@ -13,7 +13,7 @@ execSync(`psql "${DB}" -qc "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"`,
 // E2E_TARGET=vercel runs the same journeys against the Vercel build output (scripts/vercel-sim.mjs) with Supabase Storage faked.
 const vercel = process.env.E2E_TARGET === 'vercel';
 const server = spawn(vercel ? 'node' : 'npx', vercel ? ['scripts/vercel-sim.mjs'] : ['tsx', 'server/src/index.ts'], {
-  env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), ATTACHMENT_DIR: './data/e2e-attachments', LOG_LEVEL: 'warn',
+  env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), ATTACHMENT_DIR: './data/e2e-attachments', LOG_LEVEL: 'warn', BARCODE_PROVIDER: 'fixture',
     ...(vercel ? { NODE_ENV: 'test', FAKE_SUPABASE: '1' } : {}) },
   stdio: ['ignore', 'inherit', 'inherit'], detached: true,
 });
@@ -30,9 +30,11 @@ async function step(name, fn) {
   catch (e) { results.push(['FAIL', name]); console.log('FAIL', name, '\n', e.message); throw e; }
 }
 
-const browser = await chromium.launch();
+// Fake camera showing the fixture product's EAN-13 barcode, for the camera-scanning journey.
+execSync('mkdir -p test-results && node scripts/barcode-video.mjs 0000000000017 test-results/barcode.y4m');
+const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=test-results/barcode.y4m'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, permissions: ['camera'] });
   page.on('pageerror', (e) => console.log('pageerror', e.message));
 
   await step('register household admin', async () => {
@@ -167,6 +169,15 @@ try {
     await list.getByText('Corn tortilla: 5 tortilla').waitFor();   // (2 + 0.5) servings x 2 tortillas
     await list.getByText('Bean filling: 1.25 cup').waitFor();
     await page.screenshot({ path: 'test-results/m4-food.png', fullPage: true });
+  });
+
+  await step('scan a product barcode with the camera and get its nutrition', async () => {
+    await page.getByRole('button', { name: 'Scan with camera' }).click();
+    await page.getByLabel('Camera preview').waitFor();
+    await page.getByText('Crunchy Apple Chips (fixture)').first().waitFor({ timeout: 20000 });
+    if (await page.getByLabel('Barcode').inputValue() !== '000000000017') throw new Error('scanned number not filled in');
+    if (await page.getByLabel('Camera preview').count()) throw new Error('camera still open after a scan');
+    await page.screenshot({ path: 'test-results/food-scan.png', fullPage: true });
   });
 
   await step('add a primary goal, generate a week of workouts, see the change with its reason, undo it', async () => {

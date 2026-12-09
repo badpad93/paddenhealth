@@ -78,3 +78,7 @@ code { background: #f1f2f6; padding: .1rem .3rem; border-radius: 4px; }
 .tooltip { position: absolute; top: 4px; transform: translateX(-50%); background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: .35rem .5rem; font-size: .8rem; pointer-events: none; box-shadow: 0 2px 8px rgba(15,23,42,.08); white-space: nowrap; }
 .import-preview { border-top: 1px solid var(--line); margin-top: .75rem; padding-top: .75rem; }
 details { margin: .5rem 0; }
+.scanner { margin-top: .75rem; }
+.scanner-view { position: relative; width: 100%; max-width: 480px; aspect-ratio: 4 / 3; background: #000; border-radius: 10px; overflow: hidden; }
+.scanner-view video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scanner-guide { position: absolute; left: 10%; right: 10%; top: 35%; bottom: 35%; border: 2px solid rgba(255,255,255,.85); border-radius: 8px; box-shadow: 0 0 0 9999px rgba(0,0,0,.25); pointer-events: none; }

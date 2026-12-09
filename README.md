@@ -138,7 +138,7 @@ medication list until you confirm); add a *Result* and upload its PDF with **Att
   **Sync now**. Only selected calendars sync; only owner/writer calendars accept tracker events; only scheduling fields
   and the discreet title are sent. Without credentials (and outside production) **Connect simulated account** uses
   the in-memory fixture so the whole flow can be tried.
-- **Barcodes.** Default provider is Open Food Facts (no key). `BARCODE_PROVIDER=fixture` uses fictional test barcodes
+- **Barcodes.** On the Food page, **Scan with camera** reads EAN-13, EAN-8, UPC-A and UPC-E codes on the device (the browser's own barcode reader where it has one, otherwise the bundled ZXing decoder, loaded only when needed); video never leaves the phone. The camera needs HTTPS (or localhost). UPC-A codes are stored in their 13-digit form so typed and scanned numbers match. Default provider is Open Food Facts (no key). `BARCODE_PROVIDER=fixture` uses fictional test barcodes
   (`0000000000017` found, `0000000000999` unknown).
 - **iPhone / HealthKit.** See `ios/README.md`. The phone signs in with `client: "ios"` and shows who in the household can
   see the data before it connects.

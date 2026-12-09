@@ -5,6 +5,7 @@ import { Access, assertCan, can, permittedProfiles } from './authz';
 import { badRequest, notFound } from './errors';
 import { config } from './config';
 import { createEvent } from './calendar';
+import { canonicalBarcode } from '../../web/src/barcode';
 
 export const NUTRIENTS = ['energy_kcal', 'protein_g', 'carbs_g', 'fat_g', 'sat_fat_g', 'fiber_g', 'sugar_g', 'sodium_mg'] as const;
 export type Nutrients = Partial<Record<(typeof NUTRIENTS)[number], number | null>>;
@@ -67,7 +68,7 @@ function cleanNutrients(n: Nutrients = {}): Nutrients {
 export async function createFood(db: Db, access: Access, f: FoodInput) {
   return one(db, `INSERT INTO foods (household_id, name, brand, barcode, serving_size, serving_unit, serving_grams, nutrients, allergens, source, created_by)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-    [access.actor.householdId, f.name, f.brand ?? null, f.barcode ?? null, f.servingSize ?? 1, f.servingUnit ?? 'serving', f.servingGrams ?? null,
+    [access.actor.householdId, f.name, f.brand ?? null, f.barcode ? canonicalBarcode(f.barcode) : null, f.servingSize ?? 1, f.servingUnit ?? 'serving', f.servingGrams ?? null,
       cleanNutrients(f.nutrients), (f.allergens ?? []).map((a) => a.toLowerCase().trim()), f.source ?? 'manual', access.actor.profileId]);
 }
 
@@ -85,12 +86,13 @@ export async function updateFood(db: Db, access: Access, id: string, f: Partial<
 
 export async function searchFoods(db: Db, access: Access, q: string) {
   return many(db, `SELECT * FROM foods WHERE household_id=$1 AND (name ILIKE $2 OR brand ILIKE $2 OR barcode = $3) ORDER BY name LIMIT 50`,
-    [access.actor.householdId, `%${q.replace(/[\\%_]/g, (m) => '\\' + m)}%`, q]);
+    [access.actor.householdId, `%${q.replace(/[\\%_]/g, (m) => '\\' + m)}%`, canonicalBarcode(q)]);
 }
 
 /** Barcode scan: household cache first (corrections and known-unknowns), then the provider; the result is cached. */
-export async function lookupBarcode(db: Db, access: Access, barcode: string) {
-  if (!/^\d{6,14}$/.test(barcode)) throw badRequest('barcode must be 6-14 digits');
+export async function lookupBarcode(db: Db, access: Access, raw: string) {
+  if (!/^\d{6,14}$/.test(raw)) throw badRequest('barcode must be 6-14 digits');
+  const barcode = canonicalBarcode(raw);
   const cached = await one(db, `SELECT * FROM barcode_cache WHERE household_id=$1 AND barcode=$2`, [access.actor.householdId, barcode]);
   if (cached) {
     if (cached.status === 'unknown') return { status: 'unknown' as const, cached: true, food: null };
@@ -112,7 +114,8 @@ export async function lookupBarcode(db: Db, access: Access, barcode: string) {
 }
 
 /** Manual label entry for an unknown barcode; the household cache then resolves the barcode to this food. */
-export async function labelEntry(db: Db, access: Access, barcode: string, f: FoodInput) {
+export async function labelEntry(db: Db, access: Access, raw: string, f: FoodInput) {
+  const barcode = canonicalBarcode(raw);
   const food = await createFood(db, access, { ...f, barcode, source: 'label' });
   await db.query(`INSERT INTO barcode_cache (household_id, barcode, status, food_id, provider) VALUES ($1,$2,'corrected',$3,'household')
     ON CONFLICT (household_id, barcode) DO UPDATE SET status='corrected', food_id=EXCLUDED.food_id, fetched_at=now()`, [access.actor.householdId, barcode, food!.id]);
